@@ -1,5 +1,19 @@
 # OyeClicky status
 
+## v1.1.0-rc.1 task authorization
+
+The consolidated unsigned release contains the Windows x64 ZIP, the per-user installer and the optional updater. It was built from abe26fe. The release ZIP is 312,074,890 bytes with SHA-256 500a28debc9e9a5d3cd8d739b45a1b7889f809be43e4c43ddaa364ae2e3dec7d. [Release](https://github.com/Dhruvaps/oyeclicky/releases/tag/v1.1.0-rc.1) · [Download](https://github.com/Dhruvaps/oyeclicky/releases/download/v1.1.0-rc.1/OyeClicky-win-x64.zip)
+
+Hosted Windows installed a previous version, found this release on the real GitHub feed, downloaded and verified the ZIP, and staged the new version alongside the running older process. The running version's file stayed unchanged. [Published update integration](https://github.com/Dhruvaps/oyeclicky/actions/runs/49863648763)
+
+The Windows x64 release candidate at abe26fe keeps the native executor, Guide and Review modes, spoken Stop and Ctrl+Alt+Esc. Assisted Drive grants ordinary work from the current request or a single approval for an additional scope. It rechecks the target window, process, control and browser page before dispatch. Sensitive actions retain individual confirmation. The journal records decisions, consent, dispatch and scope revocation without recording request text or credentials.
+
+57 regression checks passed. Windows integration calculated 245 × 36 through both scoped UI Automation clicks and native Calculator keystrokes, reading 8820 back from a real test window without per-button approval. It also checked Explorer, Notepad, Chrome, spoken Stop recognition, thread recovery, both capture backends, and installation. Microsoft's Calculator package is absent from the hosted Windows image. The acceptance prompt still needs a physical test in the native Calculator app. Hosted shell CI verified per-user startup registration and removal, plus tray hide and restore through its native callback. [Windows build](https://github.com/Dhruvaps/oyeclicky/actions/runs/49862037737) · [Desktop integration](https://github.com/Dhruvaps/oyeclicky/actions/runs/49862034811) · [Shell integration](https://github.com/Dhruvaps/oyeclicky/actions/runs/49862283668)
+
+The candidate adds Codex-reported token counters, unchanged-context reuse, overlapping speech synthesis and playback, opt-in hands-free listening, spoken number forms including lakh and crore in the local Calculator route, a floating panel option, animated guidance, tray and startup controls, a per-user installer and opt-in side-by-side release staging. Neither the model weights nor the base Codex sign-in architecture changed. The installer and build are unsigned.
+
+Physical validation still includes live Codex token figures, hands-free audio, the native Calculator acceptance and presented frame rate. The cloud proxy denies live Codex inference. Indian English word error rate and extended hardware stability remain unmeasured. The 181-second hosted capture run passed but retained more handles than at the start, with the counts leveling near the end. [Laptop instructions](WINDOWS.md) · [Benchmarks](BENCHMARK_RESULTS.md)
+
 ## Physical laptop acceptance at da7e7a8
 
 The user confirmed all six retests passed on the physical Windows laptop. Notepad typing, ChatGPT Share highlighting, spoken Stop, conversation recovery, contextual follow-up and complex automation form the working baseline. During Calculator use, repeated approvals for individual digits exposed the next usability issue.

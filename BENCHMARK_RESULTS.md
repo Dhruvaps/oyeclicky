@@ -32,3 +32,12 @@ To run a corpus, convert each recording to 16 kHz, mono, PCM16 WAV and create a 
 The consolidated `da7e7a8` Windows build showed 0.23% idle CPU and 127.8 MiB working set over a five-second hosted sample. It recorded 17.6 marker updates per second and one 1024×768 acquisition at 852 ms with WGC and 33 ms with DXGI. This does not establish target laptop latency or compositor FPS. [Windows build](https://github.com/Dhruvaps/oyeclicky/actions/runs/49737734098)
 
 The separate capture soak measured the preceding `839668d` build with the same capture path. During 61.6 seconds, it acquired and previewed 27 frames and exited cleanly. Process working set started at 156.5 MiB, peaked at 160.2 MiB, and ended at 154.2 MiB. Idle CPU before capture was 0.47%. The short test provides a memory sample under repeated capture. Multi-hour growth, presented frame rate, real microphone timing and GPU usage on the laptop remain unmeasured. [Hosted capture soak](https://github.com/Dhruvaps/oyeclicky/actions/runs/49738104512)
+
+
+## v1.1.0-rc.1
+
+The final hosted Windows build at abe26fe sampled 0.16% idle CPU and 128.6 MiB working set over five seconds. The moving cursor probe observed 27.8 marker position updates per second, with a requested 16 ms cadence. Actual presented FPS and the physical 60 FPS target remain unverified. WGC and DXGI first-frame samples were 254 ms and 27 ms at 1024×768.
+
+The alternating WGC and DXGI probe previewed 97 frames over 181.1 seconds. Working set was 162.4 MiB at start, 172.3 MiB peak and 95.5 MiB at finish. Private memory was 67.7 MiB at start and 60.8 MiB at finish. Handles started at 1,014, reached 1,076, 1,099 and 1,115 at the quarter checkpoints, and ended at 1,114. Explicit collection in the probe reduced that to 1,111 handles and 54.6 MiB private memory. The counts leveled late in the short run. This does not establish that handles remain bounded over a long session. [Windows measurements](https://github.com/Dhruvaps/oyeclicky/actions/runs/49862037737)
+
+The paced, generated English speech fixture on Linux recognized all ten reference words again. The longer phrase's first partial arrived 1,460 ms from feed start. The one-word Stop produced its final at 1,386 ms. The fixture supplies no Indian English accent accuracy, physical microphone latency, or cloud response timing.

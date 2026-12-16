@@ -74,6 +74,8 @@ Use **Export diagnostics** in **AI settings and permissions** after a failure. T
 
 ## Release candidate and Calculator acceptance
 
+[Download v1.1.0-rc.1 for Windows x64](https://github.com/Dhruvaps/oyeclicky/releases/download/v1.1.0-rc.1/OyeClicky-win-x64.zip)
+
 1. Extract the ZIP into a fresh directory. Launch the portable EXE or run .\install-windows.ps1 from that directory to create a per-user Start menu entry. Automatic staging is optional for an installed copy. Staging leaves the current copy running.
 2. Select **Assisted Drive**. Say or type “Open Calculator and calculate 245 × 36.” Check the displayed 8820, the verified answer, and the absence of individual approval dialogs. The command can also use “two hundred and forty-five times thirty-six.” Verify a more open-ended task separately to exercise Codex's dynamic planner.
 3. Retry Guide and Review. Guide leaves desktop controls unchanged. Review still confirms model-proposed changes. Try a sensitive action in a disposable test app and check that Assisted Drive asks before dispatch. Try spoken Stop with push-to-talk and Ctrl+Alt+Esc while an ordinary task is active.
