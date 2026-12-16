@@ -18,6 +18,10 @@ static class BrowserCheck
             <!doctype html><title>OyeClicky test form</title>
             <label>Test field <input aria-label="Test field"></label>
             <button onclick="document.title='Accepted input '+document.querySelector('input').value">Accept entry</button>
+            <button ondblclick="document.title='Double-click received'">Open by double-click</button>
+            <button draggable="true" ondragstart="event.dataTransfer.setData('text/plain','source')">Drag source</button>
+            <button ondragover="event.preventDefault()" ondrop="event.preventDefault(); if(event.dataTransfer.getData('text/plain')==='source') document.title='Drop received'">Drop destination</button>
+            <details><summary>Fixture menu</summary><p>Menu content</p></details>
             <main style="height:3200px">Scrolling content</main>
             """);
         var launch=new ProcessStartInfo(WindowsTools.Program("chrome")) {UseShellExecute=false};
@@ -44,6 +48,8 @@ static class BrowserCheck
                 throw new InvalidOperationException("Chrome did not focus the test form");
             ControlRef Target(WindowView v,string name,int kind) => v.Controls.FirstOrDefault(x=>x.Name==name && x.Kind==kind)
                 ?? throw new Exception($"Missing {name} among {v.Controls.Count} controls");
+            var discovered=WindowsTools.ListWindows(hwnd).Single(w=>w.Handle==hwnd);
+            if(await WindowsTools.Activate(discovered,token)!=hwnd) throw new Exception("Wrong discovered window");
             if(await WindowsTools.Switch("chrome",token)!=hwnd) throw new Exception("Wrong Chrome window");
             Console.WriteLine("Switched to isolated Chrome");
             var close=initial.Controls.FirstOrDefault(c=>c.Kind==50000 && c.Name=="Close" && c.Parent=="window title bar")
@@ -58,6 +64,16 @@ static class BrowserCheck
             await WindowsTools.Act(next,button,new Proposal("click",button.Id,"",""),token);
             if (!Inspect().Title.Contains("Accepted input test input")) throw new Exception("Click outcome failed");
             Console.WriteLine("UIA click verified");
+            var pointerView=Inspect();
+            var doubleClick=Target(pointerView,"Open by double-click",50000);
+            await WindowsTools.PointerAction(pointerView,doubleClick,null,token);
+            if(!Inspect().Title.Contains("Double-click received")) throw new Exception("Double-click outcome failed");
+            Console.WriteLine("Verified native double-click outcome");
+            var dragView=Inspect();
+            await WindowsTools.PointerAction(dragView,Target(dragView,"Drag source",50000),
+                Target(dragView,"Drop destination",50000),token);
+            if(!Inspect().Title.Contains("Drop received")) throw new Exception("Drag outcome failed");
+            Console.WriteLine("Verified native drag outcome");
             var changed=Inspect();
             var document=changed.Controls.First(x=>x.Kind==50030);
             await WindowsTools.Act(changed,document,new Proposal("scroll",document.Id,"down",""),token);

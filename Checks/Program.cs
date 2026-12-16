@@ -78,6 +78,49 @@ var tests = new (string Name, Func<bool> Run)[] {
     }),
     ("reject offscreen visual points", () => Rejects<ArgumentException>(() => Proposal.ImagePoint("1.1,0")) &&
         Rejects<ArgumentException>(() => Proposal.ImagePoint("NaN,0"))),
+    ("accessibility and image inspection", () => !Proposal.PrefersImage("Show me the close button") &&
+        Proposal.PrefersImage("What is currently on my screen?")),
+    ("application intent uses bounded name", () => new WindowLabel(1,"chrome","ChatGPT — Google Chrome").IsNamedIn("Show me Share in ChatGPT") &&
+        !new WindowLabel(1,"calc","Calculator").IsNamedIn("Recalculate a number")),
+    ("model action scope", () => {
+        var scope = new ActionScope("Open Chrome and scroll down",42);
+        return scope.Permits(new("open",0,"chrome",""),0,null) &&
+            scope.Permits(new("scroll",1,"down",""),42,null) &&
+            !scope.Permits(new("scroll",1,"up",""),42,null) &&
+            !scope.Permits(new("scroll",1,"down",""),43,new(1,"notepad","Untitled")) &&
+            !scope.Permits(new("click",1,"",""),42,new(1,"chrome","Test")) &&
+            !scope.Permits(new("open",0,"notepad",""),42,null) &&
+            DesktopPolicy.Decide(DesktopMode.AssistedDrive,null,true)==Permission.Execute &&
+            DesktopPolicy.Decide(DesktopMode.Guide,null,true)==Permission.Denied;
+    }),
+    ("duplicate mutation dispatch", () => {
+        var ledger = new TaskActions();
+        var proposal = new Proposal("click",1,"","");
+        return ledger.TryDispatch(proposal,42,"runtime") &&
+            !ledger.TryDispatch(proposal with {Target=3},42,"runtime") &&
+            ledger.TryDispatch(proposal,43,"runtime");
+    }),
+    ("missing rollout classification", () => MissingCodexThreadException.Matches("no rollout found for thread id something") &&
+        !MissingCodexThreadException.Matches("connection refused")),
+    ("diagnostic rotation and structure", () => {
+        var directory=Directory.CreateTempSubdirectory("oye-check-journal");
+        try {
+            var journal=new DiagnosticJournal(Path.Combine(directory.FullName,"journal"),1);
+            journal.Write(JournalEvent.Started);
+            journal.Write(JournalEvent.VoiceFinal,48,22,22);
+            journal.Write(JournalEvent.ToolVerified,50,1);
+            var exported=journal.Export("1.0");
+            return !exported.Contains("Started") && exported.Contains("VoiceFinal") && exported.Contains("ToolVerified");
+        } finally { directory.Delete(true); }
+    }),
+    ("physical pointer coordinates across monitors", () => {
+        var bounds=new MonitorBounds(-3440,-800,5360,2240);
+        foreach (var (screenX,screenY) in new[]{(-3440,-800),(-1,0),(0,0),(1919,1439)}) {
+            var (x,y)=bounds.NativePointerPoint(screenX,screenY);
+            if((x*bounds.Width>>16)+bounds.Left!=screenX || (y*bounds.Height>>16)+bounds.Top!=screenY) return false;
+        }
+        return true;
+    }),
     ("origin", () => screen.Target(0,0) == (-3440,-200)),
     ("inclusive edge", () => screen.Target(1,1) == (-1,1239)),
     ("center", () => screen.Target(.5,.5) == (-1720,520)),
@@ -92,6 +135,7 @@ var tests = new (string Name, Func<bool> Run)[] {
 foreach (var test in tests)
     if (!test.Run()) throw new Exception(test.Name);
 Console.WriteLine($"{tests.Length} regression checks passed");
+await RecoveryCheck.Run();
 
 static bool Rejects<T>(Action action) where T : Exception
 {
@@ -122,6 +166,7 @@ if(args is ["--protocol",var binary,var folder]) {
     using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var client=new CodexClient(binary,folder,timeout.Token);
     if(await client.Connect()) throw new Exception("Unexpected authentication in isolated home");
+    await RecoveryCheck.Probe(client,timeout.Token);
     bool authorizationReady=false;
     try {
         await client.Login(uri=>{

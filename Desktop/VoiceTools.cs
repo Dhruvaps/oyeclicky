@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NAudio.CoreAudioApi;
 using Microsoft.UI.Xaml.Controls;
 using NAudio.Wave;
@@ -70,9 +71,18 @@ sealed partial class Assistant
         var queue=speech.DispatcherQueue;
         using var source=new CancellationTokenSource(TimeSpan.FromSeconds(90));
         turn=source;
-        speech.Text="Preparing local audio…";
+        var audioClock=Stopwatch.StartNew();
+        bool firstPartial=true;
+        if(submission!=null) LogEvent(JournalEvent.VoiceStarted);
+        speech.Text=submission!=null?"Opening microphone…":"Preparing local audio…";
         void Report(string value) => queue.TryEnqueue(() => {
-            if (!closed && turn==source && !source.IsCancellationRequested) speech.Text=value;
+            if (!closed && turn==source && !source.IsCancellationRequested) {
+                if(firstPartial && value.Contains("Partial",StringComparison.Ordinal)) {
+                    firstPartial=false;
+                    LogEvent(JournalEvent.VoicePartial,audioClock.ElapsedMilliseconds);
+                }
+                speech.Text=value;
+            }
         });
         try {
             var text=await Task.Run(async () => {
@@ -87,6 +97,8 @@ sealed partial class Assistant
                 return;
             }
             if (text!=null) {
+                recentTranscript=text;
+                LogEvent(JournalEvent.VoiceFinal,audioClock.ElapsedMilliseconds,text.Length,text.Trim().Length);
                 readback.Text=text;
                 finalizedRevision=inputRevision;
             }
@@ -98,6 +110,7 @@ sealed partial class Assistant
         } catch (OperationCanceledException) {
             if (!closed && turn==source) speech.Text="Audio stopped";
         } catch (Exception ex) {
+            LogEvent(JournalEvent.VoiceFailed,audioClock.ElapsedMilliseconds,ex.HResult);
             if (!closed && turn==source && !source.IsCancellationRequested) speech.Text=ex.Message;
         } finally {
             if (turn==source) { turn=null; releaseMic=null; }

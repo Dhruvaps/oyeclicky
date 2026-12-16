@@ -15,6 +15,14 @@ public readonly record struct MonitorBounds(int Left, int Top, int Width, int He
     public bool Contains(int x,int y) =>
         (long)x-Left>=0 && (long)x-Left<Width && (long)y-Top>=0 && (long)y-Top<Height;
 
+    // Windows absolute mouse input treats each pixel as an interval in [0, 65536).
+    public (int X, int Y) NativePointerPoint(int x,int y)
+    {
+        if(!Contains(x,y)) throw new ArgumentOutOfRangeException(nameof(x),"Point is outside the virtual desktop.");
+        return ((int)((((long)x-Left)*65536+Width-1)/Width),
+                (int)((((long)y-Top)*65536+Height-1)/Height));
+    }
+
     // Single-pixel axes have only one valid coordinate.
     public (double X, double Y) Normalize(int screenX, int screenY)
     {

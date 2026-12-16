@@ -31,6 +31,9 @@ internal static class WindowsTools
         [FieldOffset(8)] public ushort key;
         [FieldOffset(10)] public ushort code;
         [FieldOffset(12)] public uint flags;
+        [FieldOffset(8)] public int mouseX;
+        [FieldOffset(12)] public int mouseY;
+        [FieldOffset(20)] public uint mouseFlags;
     }
     [DllImport("user32")] static extern bool EnumWindows(WindowCallback callback,nint parameter);
     delegate bool WindowCallback(nint window,nint parameter);
@@ -101,6 +104,51 @@ internal static class WindowsTools
         if (thread==0 || !GetGUIThreadInfo(thread,ref info) || info.Focus==0 ||
             GetAncestor(info.Focus,2)!=document.Handle || WindowClass(info.Focus)!="Edit") return 0;
         return info.Focus;
+    }
+
+    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(nint window,int attribute,out int value,int size);
+    [DllImport("user32")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32")] static extern bool GetCursorPos(out System.Drawing.Point point);
+    [DllImport("user32")] static extern bool IsIconic(nint window);
+    [DllImport("user32")] static extern bool ShowWindowAsync(nint window,int command);
+
+    internal sealed record WindowCandidate(nint Handle,int Pid,WindowLabel Label);
+
+    internal static List<WindowCandidate> ListWindows(nint preferred)
+    {
+        var windows=new List<WindowCandidate>();
+        EnumWindows((window,_)=>{
+            if (windows.Count>=30) return false;
+            if (!IsWindowVisible(window) || DwmGetWindowAttribute(window,14,out int cloaked,4)==0 && cloaked!=0) return true;
+            int pid=Pid(window);
+            if (pid<=0 || pid==Environment.ProcessId) return true;
+            string title=Name(window).Trim();
+            if (title.Length==0) return true;
+            try {
+                using var process=Process.GetProcessById(pid);
+                windows.Add(new(window,pid,new(0,process.ProcessName,title)));
+            } catch(ArgumentException) { }
+            return true;
+        },0);
+        return windows.OrderByDescending(w=>w.Handle==preferred)
+            .Select((w,i)=>w with {Label=w.Label with {Id=i+1}}).ToList();
+    }
+
+    internal static bool Matches(WindowCandidate candidate) =>
+        IsWindowVisible(candidate.Handle) && Pid(candidate.Handle)==candidate.Pid &&
+        Name(candidate.Handle).Trim()==candidate.Label.Title;
+
+    internal static async Task<nint> Activate(WindowCandidate candidate, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if(!Matches(candidate)) throw new InvalidOperationException("The window changed. List windows again.");
+        if(IsIconic(candidate.Handle)) ShowWindowAsync(candidate.Handle,9);
+        SetForegroundWindow(candidate.Handle);
+        await Wait(()=>{
+            token.ThrowIfCancellationRequested();
+            return Pid(candidate.Handle)==candidate.Pid && GetForegroundWindow()==candidate.Handle;
+        },token);
+        return candidate.Handle;
     }
 
     static IUIAutomation Client() => new CUIAutomation();
@@ -197,11 +245,11 @@ internal static class WindowsTools
         return Wait(()=>pid>0 && Pid(window)==pid && Name(window).Contains(title,StringComparison.OrdinalIgnoreCase),token);
     }
 
-    static async Task Wait(Func<bool> check,CancellationToken token)
+    static async Task Wait(Func<bool> check,CancellationToken token,int attempts=24)
     {
         token.ThrowIfCancellationRequested();
         if(check()) return;
-        for(int i=0;i<24;i++) {
+        for(int i=0;i<attempts;i++) {
             await Task.Delay(200,token);
             if(check()) return;
         }
@@ -227,7 +275,7 @@ internal static class WindowsTools
             await Wait(()=>{
                 handle=GetForegroundWindow();
                 return IsApp(handle,value);
-            },token);
+            },token,75);
         } catch(InvalidOperationException ex) {
             throw new InvalidOperationException($"Could not verify an open {value} window. Check that the application is installed and visible.",ex);
         }
@@ -290,17 +338,25 @@ internal static class WindowsTools
                 await Search(Inspect(tab,token),routine.Text,token);
                 return "Opened a new Chrome tab and verified the search results.";
             case "type":
-                nint notepad=await Open("notepad",token);
+                nint notepad=FindApp("notepad");
+                if(notepad==0) notepad=await Open("notepad",token);
                 var document=Inspect(notepad,token);
                 await Focus(document,token);
                 var previousWindows=AppWindows("notepad").ToHashSet();
-                Keys(notepad,token,17,78); // Ctrl+N may open a separate window or a document in place.
+                // Tabbed Notepad uses Ctrl+T. Classic Notepad uses Ctrl+N.
+                bool tabbed=document.Controls.Any(control=>control.Kind is 50018 or 50019);
+                Keys(notepad,token,17,tabbed?(ushort)84:(ushort)78);
                 Func<string>? read=null;
                 nint destination=0;
                 await Wait(()=>{
                     var current=GetForegroundWindow();
                     if (current!=notepad && (previousWindows.Contains(current) || !IsApp(current,"notepad"))) return false;
                     var active=current==notepad?document:Inspect(current,token);
+                    if (tabbed && current==notepad) {
+                        var now=Inspect(current,token);
+                        int priorTabs=document.Controls.Count(control=>control.Kind==50019);
+                        if (now.Controls.Count(control=>control.Kind==50019)<=priorTabs) return false;
+                    }
                     read=NotepadEditor(active,token);
                     if(read==null || read().TrimEnd('\r','\n').Length!=0) return false;
                     destination=current;
@@ -390,6 +446,67 @@ internal static class WindowsTools
         },token);
     }
 
+    static void Mouse(IReadOnlyList<Input> events)
+    {
+        if(SendInput((uint)events.Count,events.ToArray(),40)!=events.Count)
+            throw new IOException("Windows blocked pointer input");
+    }
+
+    static void MovePointer(nint window,int x,int y,CancellationToken token)
+    {
+        RequireFocus(window,token);
+        if(!VisiblePoint(window,x,y)) throw new InvalidOperationException("The pointer target is covered or outside the window.");
+        var desktop = new MonitorBounds(GetSystemMetrics(76),GetSystemMetrics(77),
+            GetSystemMetrics(78),GetSystemMetrics(79));
+        var (absoluteX,absoluteY)=desktop.NativePointerPoint(x,y);
+        Mouse([new(){mouseX=absoluteX,mouseY=absoluteY,mouseFlags=0xC001}]);
+        if(!GetCursorPos(out var position) || position.X!=x || position.Y!=y)
+            throw new InvalidOperationException("Pointer did not reach the requested control.");
+    }
+
+    static bool Changed(WindowView view,ControlRef item,CancellationToken token)
+    {
+        if(Pid(view.Handle)!=view.Pid) return true;
+        if(Name(view.Handle)!=view.Title) return true;
+        var current=Inspect(view.Handle,token).Controls.FirstOrDefault(c=>c.Identity==item.Identity);
+        return current==null || current.X!=item.X || current.Y!=item.Y || current.Width!=item.Width || current.Height!=item.Height;
+    }
+
+    public static async Task PointerAction(WindowView view,ControlRef source,ControlRef? destination,CancellationToken token)
+    {
+        await Focus(view,token);
+        Validate(view,source,token);
+        if(destination!=null) Validate(view,destination,token);
+        MovePointer(view.Handle,source.X,source.Y,token);
+        RequireFocus(view.Handle,token);
+        if(destination==null) {
+            Mouse([new(){mouseFlags=2},new(){mouseFlags=4},new(){mouseFlags=2},new(){mouseFlags=4}]);
+        } else {
+            if(source.Identity==destination.Identity) throw new ArgumentException("Choose distinct drag controls");
+            bool pressed=false;
+            try {
+                Mouse([new(){mouseFlags=2}]);
+                pressed=true;
+                for(int step=1;step<=10;step++) {
+                    await Task.Delay(20,token);
+                    int x=source.X+(destination.X-source.X)*step/10;
+                    int y=source.Y+(destination.Y-source.Y)*step/10;
+                    MovePointer(view.Handle,x,y,token);
+                }
+            } finally {
+                if(pressed) Mouse([new(){mouseFlags=4}]);
+            }
+        }
+        await Wait(()=>Changed(view,source,token),token);
+    }
+
+    static bool FocusedControl(nint window,string identity,CancellationToken token)
+    {
+        RequireFocus(window,token);
+        var focused=Client().GetFocusedElement();
+        return focused.CurrentIsPassword==0 && Id(focused)==identity;
+    }
+
     public static async Task Act(WindowView view,ControlRef item,Proposal proposal,CancellationToken token)
     {
         await Focus(view,token);
@@ -397,12 +514,23 @@ internal static class WindowsTools
         RequireFocus(view.Handle,token);
         switch(proposal.Action) {
             case "type":
-                if(item.Kind!=50004) throw new InvalidOperationException("Choose an editable field");
-                var value=(IUIAutomationValuePattern)e.GetCurrentPattern(10002);
-                if(value.CurrentIsReadOnly!=0) throw new InvalidOperationException("Read only");
-                RequireFocus(view.Handle,token);
-                value.SetValue(proposal.Value);
-                await Wait(()=>value.CurrentValue==proposal.Value,token);
+                if(item.Kind is not (50004 or 50030)) throw new InvalidOperationException("Choose an editable field");
+                if(e.GetCurrentPattern(10002) is IUIAutomationValuePattern value) {
+                    if(value.CurrentIsReadOnly!=0) throw new InvalidOperationException("Read only");
+                    RequireFocus(view.Handle,token);
+                    value.SetValue(proposal.Value);
+                    await Wait(()=>value.CurrentValue==proposal.Value,token);
+                    break;
+                }
+                var text=e.GetCurrentPattern(10014) as IUIAutomationTextPattern;
+                if(text==null || text.DocumentRange.GetText(2).TrimEnd('\r','\n').Length!=0)
+                    throw new InvalidOperationException("Cannot safely type into this field without a value pattern or verified blank editor.");
+                e.SetFocus();
+                if(!FocusedControl(view.Handle,item.Identity,token))
+                    throw new InvalidOperationException("The requested field did not receive focus.");
+                TextInput(view.Handle,proposal.Value,token);
+                await Wait(()=>FocusedControl(view.Handle,item.Identity,token) &&
+                    text.DocumentRange.GetText(1024).TrimEnd('\r','\n')==proposal.Value,token);
                 break;
             case "scroll":
                 var scroll=(IUIAutomationScrollPattern)e.GetCurrentPattern(10004);
@@ -412,6 +540,16 @@ internal static class WindowsTools
                 RequireFocus(view.Handle,token);
                 scroll.Scroll(ScrollAmount.ScrollAmount_NoAmount,up?ScrollAmount.ScrollAmount_LargeDecrement:ScrollAmount.ScrollAmount_LargeIncrement);
                 await Wait(()=>up?scroll.CurrentVerticalScrollPercent<start:scroll.CurrentVerticalScrollPercent>start,token);
+                break;
+            case "expand":
+                if(e.GetCurrentPattern(10005) is not IUIAutomationExpandCollapsePattern expansion)
+                    throw new InvalidOperationException("This control does not support expanding or collapsing.");
+                RequireFocus(view.Handle,token);
+                if(proposal.Value=="expand") expansion.Expand();
+                else if(proposal.Value=="collapse") expansion.Collapse();
+                else throw new ArgumentException("Choose expand or collapse");
+                await Wait(()=>expansion.CurrentExpandCollapseState==(proposal.Value=="expand"
+                    ?ExpandCollapseState.ExpandCollapseState_Expanded:ExpandCollapseState.ExpandCollapseState_Collapsed),token);
                 break;
             case "click":
                 var invoke=(IUIAutomationInvokePattern)e.GetCurrentPattern(10000);

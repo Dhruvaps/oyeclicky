@@ -40,11 +40,10 @@ public sealed record Routine(string Action, string App, string Text)
 
 public static class DesktopPolicy
 {
-    // Model-generated mutations always require review. Automatic execution is
-    // restricted to plans parsed from the user's own command.
-    public static Permission Decide(DesktopMode mode, Routine? routine) => mode switch {
+    // Automatic execution is restricted to actions independently authorized by the user's command.
+    public static Permission Decide(DesktopMode mode, Routine? routine, bool scopedAction = false) => mode switch {
         DesktopMode.Guide => Permission.Denied,
-        DesktopMode.AssistedDrive when routine != null => Permission.Execute,
+        DesktopMode.AssistedDrive when routine != null || scopedAction => Permission.Execute,
         _ => Permission.Confirm
     };
 }
@@ -78,4 +77,55 @@ public sealed class VoiceSubmission
         consumed = true;
         return string.IsNullOrWhiteSpace(transcript) ? null : transcript;
     }
+}
+
+public sealed record WindowLabel(int Id, string App, string Title)
+{
+    public bool IsNamedIn(string request)
+    {
+        bool Contains(string text) => text.Trim().Length >= 3 && Regex.IsMatch(request,
+            @"(?<![\p{L}\p{N}])" + Regex.Escape(text.Trim()) + @"(?![\p{L}\p{N}])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return Contains(App) || Contains(Title) ||
+            (Title.Contains("ChatGPT", StringComparison.OrdinalIgnoreCase) && Contains("ChatGPT")) ||
+            (App.Equals("explorer", StringComparison.OrdinalIgnoreCase) && Contains("File Explorer"));
+    }
+}
+
+public sealed class ActionScope(string request, nint initialWindow)
+{
+    public bool Permits(Proposal action, nint currentWindow, WindowLabel? window)
+    {
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        return action.Action switch {
+            "open" => AllowsOpen(action.Value),
+            "scroll" => action.Value is "up" or "down" &&
+                Regex.IsMatch(request, @"\bscroll (?:the page )?" + action.Value + @"\b", options) &&
+                (currentWindow!=0 && currentWindow==initialWindow || window?.IsNamedIn(request)==true),
+            "switchWindow" => window?.IsNamedIn(request)==true &&
+                Regex.IsMatch(request, @"\b(?:switch to|activate|focus|bring up)\b", options),
+            _ => false
+        };
+    }
+
+    bool AllowsOpen(string app)
+    {
+        string pattern = app switch {
+            "chrome" => "(?:google )?chrome",
+            "explorer" => "(?:windows )?(?:file )?explorer",
+            "notepad" => "(?:windows )?notepad",
+            "calculator" => "(?:windows )?calculator",
+            _ => ""
+        };
+        return pattern.Length>0 && Regex.IsMatch(request, @"(?:^|\band\s+|[;,]\s*)open (?:the )?" + pattern + @"\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+}
+
+public sealed class TaskActions
+{
+    readonly HashSet<(string Action, nint Window, string Identity, string Value)> dispatched = [];
+
+    public bool TryDispatch(Proposal proposal, nint window, string identity) =>
+        dispatched.Add((proposal.Action, window, identity, proposal.Value));
 }

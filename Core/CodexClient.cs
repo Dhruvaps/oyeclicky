@@ -58,10 +58,14 @@ public sealed class CodexClient : IDisposable
         while(true) {
             var x=await Next();
             if(!x.TryGetProperty("id",out var n)||n.GetInt32()!=id) { notification?.Invoke(x); continue; }
-            if(x.TryGetProperty("error",out var e)) throw new InvalidOperationException(e.GetProperty("message").GetString());
+            if(x.TryGetProperty("error",out var e)) throw Failure(e.GetProperty("message").GetString());
             return x.GetProperty("result");
         }
     }
+    static Exception Failure(string? message) => MissingCodexThreadException.Matches(message)
+        ? new MissingCodexThreadException("The saved Codex conversation is no longer available.")
+        : new InvalidOperationException(message);
+
     public async Task<bool> Connect()
     {
         await Call("initialize",new{clientInfo=new{name="oyeclicky",title="OyeClicky",version="0.3.0"}});
@@ -107,6 +111,12 @@ public sealed class CodexClient : IDisposable
         while(true) {
             var x=pending.TryDequeue(out var note)?note:await Next();
             string? method=x.TryGetProperty("method",out var name)?name.GetString():null;
+            if (method=="error" && x.TryGetProperty("params",out var notification) &&
+                notification.TryGetProperty("threadId",out var failedThread) && failedThread.GetString()==thread &&
+                notification.TryGetProperty("turnId",out var failedTurn) && failedTurn.GetString()==id &&
+                notification.TryGetProperty("error",out var reported) && reported.TryGetProperty("message",out var error) &&
+                MissingCodexThreadException.Matches(error.GetString()))
+                throw Failure(error.GetString());
             if(method is not ("item/agentMessage/delta" or "item/completed" or "turn/completed")) continue;
             var p=x.GetProperty("params");
             if(p.GetProperty("threadId").GetString()!=thread) continue;
@@ -114,7 +124,7 @@ public sealed class CodexClient : IDisposable
                 var turn=p.GetProperty("turn");
                 if(turn.GetProperty("id").GetString()!=id) continue;
                 if(turn.GetProperty("status").GetString()!="completed")
-                    throw new InvalidOperationException(turn.TryGetProperty("error",out var err) && err.ValueKind==JsonValueKind.Object ?
+                    throw Failure(turn.TryGetProperty("error",out var err) && err.ValueKind==JsonValueKind.Object ?
                         err.GetProperty("message").GetString() : "Codex turn interrupted");
                 if(reply.Json.Length==0 && final!=null) reply.Append(final,emit);
                 return reply.Finish(emit);

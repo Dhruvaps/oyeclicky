@@ -5,7 +5,7 @@ namespace OyeClicky;
 
 public sealed record Proposal(string Action,int Target,string Value,string Reply)
 {
-    public static readonly string[] Operations = ["answer","inspect","point","pointVisual","open","switch","wait","click","type","scroll","newTab","search"];
+    public static readonly string[] Operations = ["answer","inspect","observe","windows","selectWindow","switchWindow","point","pointVisual","open","switch","wait","click","doubleClick","drag","type","scroll","expand","newTab","search"];
     public static object Schema => new {
         type="object",additionalProperties=false,
         properties=new {
@@ -31,6 +31,10 @@ public sealed record Proposal(string Action,int Target,string Value,string Reply
     public static bool NeedsScreen(string text) => Regex.IsMatch(text,
         @"\b(screen|display|monitor|window|see|looking at|show me|where|point|click|type|scroll|button|visible|on this page)\b",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    public static bool PrefersImage(string text) => Regex.IsMatch(text,
+        @"\b(screen|display|monitor|currently|looking at|looks like|image|icon|canvas|layout)\b",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+
     public static string SearchUrl(string query) => !string.IsNullOrWhiteSpace(query) ?
         "https://www.google.com/search?q="+Uri.EscapeDataString(query) : throw new ArgumentException("Empty search");
 
@@ -63,12 +67,19 @@ public sealed record Proposal(string Action,int Target,string Value,string Reply
         similar-sounding word. Use answer for the final concise spoken response. For other actions leave reply empty. Never claim a
         change without a VERIFIED result. If needed ask for clarification or report a limitation.
         Prefer point or pointVisual for requests to show or highlight something. These tools are implemented.
-        Use inspect to obtain fresh foreground UI control IDs. IDs expire after each action. For point, click,
+        Use inspect to obtain fresh UI control IDs for the observed window. Use observe when you need
+        a screenshot for a custom or unlabeled target. Use windows to list open windows. SelectWindow
+        changes which window is observed by numeric ID without activating it. Use switchWindow and the
+        current window ID to bring that window into view with permission. IDs expire after each action. For point, click,
         type or scroll use a current numeric control ID. Point only highlights, it never clicks. Prefer title bar
         Close over tab Close for a window. Type replaces an editable field with value. Scroll value is up or down.
         If a visible target has no reliable UIA ID and you received a recent screenshot, use pointVisual
         with x,y fractions from 0 to 1 in value, relative to the complete screenshot (top left is 0,0).
         For a Close button use its containing UI element and screenshot to disambiguate.
+        DoubleClick uses the current control ID and leaves value empty. Drag uses the source control ID
+        and the destination control ID as a decimal string in value. Both require an observable result.
+        The expand action expands or collapses a menu or control. Set value to expand or collapse.
+        If an inspection has no reliable target control, request observe before answering or pointing visually.
         Open or switch accepts chrome, notepad, explorer, or calculator. Wait checks for a title substring.
         To search Chrome use newTab (opens Chrome if absent)
         then search with the plain query in value only after verification of a new tab. No credentials, transactions,
