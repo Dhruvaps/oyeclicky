@@ -1,0 +1,62 @@
+[CmdletBinding()]
+param([switch]$CI)
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+    throw 'Use x64 PowerShell on Windows.'
+}
+Push-Location (Split-Path $PSScriptRoot -Parent)
+try {
+    $sdk = (Get-Content global.json -Raw | ConvertFrom-Json).sdk.version
+    $local = Join-Path $env:LOCALAPPDATA 'OyeClicky\dotnet'
+    if (!$CI -and (Test-Path "$local\dotnet.exe")) { $env:Path = "$local;$env:Path" }
+    if (!(Get-Command dotnet -ErrorAction SilentlyContinue) -or
+        !((dotnet --list-sdks) -match "^$([regex]::Escape($sdk)) ")) {
+        if ($CI) { throw "setup-dotnet did not install $sdk" }
+        $metadata = Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json'
+        $file = $metadata.releases.sdks | Where-Object version -eq $sdk |
+            ForEach-Object { $_.files } | Where-Object rid -eq 'win-x64' |
+            Where-Object url -like '*.zip' | Select-Object -First 1
+        if (!$file -or $file.url -notlike 'https://builds.dotnet.microsoft.com/*') { throw 'Missing official SDK zip' }
+        $zip = Join-Path $env:TEMP ("dotnet-" + [guid]::NewGuid() + ".zip")
+        try {
+            Invoke-WebRequest $file.url -OutFile $zip -UseBasicParsing
+            if ((Get-FileHash $zip -Algorithm SHA512).Hash -ne $file.hash) { throw 'SDK checksum mismatch' }
+            Expand-Archive $zip -DestinationPath $local -Force
+        } finally { if (Test-Path $zip) { Remove-Item $zip } }
+        $env:Path = "$local;$env:Path"
+        $env:DOTNET_ROOT = $local
+    }
+    if ((dotnet --version) -ne $sdk) { throw "Expected SDK $sdk" }
+    Write-Host "Using .NET SDK $sdk"
+    dotnet msbuild -version
+    if ($LASTEXITCODE) { throw 'MSBuild unavailable' }
+    dotnet restore OyeClicky.slnx --locked-mode
+    if ($LASTEXITCODE) { throw 'Restore failed' }
+    $assets = Get-Content Desktop/obj/project.assets.json -Raw | ConvertFrom-Json
+    $packages = ($assets.packageFolders.PSObject.Properties.Name | Select-Object -First 1)
+    foreach ($id in 'Microsoft.Windows.SDK.BuildTools','Microsoft.WindowsAppSDK','Microsoft.WindowsAppSDK.WinUI') {
+        $entry = $assets.libraries.PSObject.Properties | Where-Object { $_.Name -like "$id/*" } | Select-Object -First 1
+        if (!$entry) { throw "Missing $id" }
+        $directory = Join-Path $packages $entry.Value.path
+        if (!(Test-Path $directory)) { throw "Missing $directory" }
+        Write-Host $entry.Name
+        if ($id -eq 'Microsoft.Windows.SDK.BuildTools') {
+            $pri = Get-ChildItem $directory -Recurse -Filter makepri.exe |
+                Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
+            if (!$pri) { throw 'Windows SDK MakePri missing' }
+            & $pri.FullName /? | Out-Null
+            if ($LASTEXITCODE) { throw 'MakePri failed' }
+            Write-Host $pri.FullName
+        }
+    }
+    dotnet build OyeClicky.slnx -c Release --no-restore
+    if ($LASTEXITCODE) { throw 'Windows build failed' }
+    dotnet run --project Checks -c Release --no-build
+    if ($LASTEXITCODE) { throw 'Checks failed' }
+    $out = Join-Path $PWD "artifacts\win-x64"
+    dotnet publish Desktop/Desktop.csproj -c Release --no-restore -o $out
+    if ($LASTEXITCODE) { throw 'Publish failed' }
+    foreach ($name in 'OyeClicky.exe','Microsoft.UI.Xaml.dll','coreclr.dll','resources.pri') {
+        if (!(Test-Path "$out\$name" -PathType Leaf)) { throw "Missing $name" }
+    }
+} finally { Pop-Location }
