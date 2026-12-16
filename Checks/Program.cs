@@ -142,6 +142,11 @@ var tests = new (string Name, Func<bool> Run)[] {
         return frame?.Last.CachedInputTokens==120 && frame.Total.TotalTokens==1620 &&
             frame.ModelContextWindow==32768 && CodexUsage.Read(doc.RootElement,"other")==null;
     }),
+    ("spoken number forms preserved for local routing", () =>
+        Calculation.Parse("Open Calculator and calculate two hundred and forty-five times thirty-six")?.Evaluate()==8820 &&
+        SpokenNumber.TryParse("one lakh twenty-three thousand and four",out long indian) && indian==123004 &&
+        SpokenNumber.TryParse("1,23,004",out long grouped) && grouped==123004 &&
+        !SpokenNumber.TryParse("one two",out _)),
     ("calculator exact result and display parsing", () => {
         var calc=Calculation.Parse("Open Calculator and calculate 245 × 36");
         return calc?.Evaluate()==8820 && Routine.Parse("Calculate 245 times 36")?.Action=="calculate" &&

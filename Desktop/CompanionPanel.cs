@@ -118,7 +118,7 @@ sealed partial class Assistant
         usageText=new TextBlock{Text="No Codex usage reported for this chat yet",TextWrapping=TextWrapping.Wrap};
         var settings=new StackPanel {Spacing=6,Children={
             new TextBlock{Text="Codex stores threads locally. Shared images include the entire target monitor. Account limits apply.",TextWrapping=TextWrapping.Wrap},
-            share,mode,speak,voiceAsk,theme,DiagnosticsControls()}};
+            share,mode,speak,voiceAsk,HandsFreeControl(),theme,DiagnosticsControls()}};
         int at=stack.Children.IndexOf(readback)+1;
         foreach(var control in new UIElement[]{
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={ask,fresh}},
@@ -315,11 +315,10 @@ sealed partial class Assistant
 
     async Task ReadAnswers(ChannelReader<string> phrases,CancellationToken token)
     {
-        await foreach(var text in phrases.ReadAllAsync(token)) {
-            await audioLock.WaitAsync(token);
-            try { await Play(text,token,_=>{}); }
-            finally { audioLock.Release(); }
-        }
+        if(!await phrases.WaitToReadAsync(token)) return;
+        await audioLock.WaitAsync(token);
+        try { await PlayPhrases(phrases.ReadAllAsync(token),token,_=>{}); }
+        finally { audioLock.Release(); }
     }
 
     async void Converse(string request)
@@ -646,6 +645,7 @@ sealed partial class Assistant
             if(!closed && agent==source) aiStatus.Text=token.IsCancellationRequested?"Stopped or timed out":
                 ex is MissingCodexThreadException?"The saved chat expired. Check any actions already performed. The next request will start a new chat.":ex.Message;
         } finally {
+            quietUntil=Stopwatch.GetTimestamp()+Stopwatch.Frequency/3;
             authorization.Dispose();
             LogEvent(JournalEvent.AuthorizationRevoked,taskClock.ElapsedMilliseconds);
             source.Cancel();

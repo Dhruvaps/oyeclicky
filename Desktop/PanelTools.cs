@@ -106,7 +106,7 @@ sealed partial class Assistant
         var sampler = new DispatcherTimer { Interval=TimeSpan.FromSeconds(1) };
         var release = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(20) };
         void Stop() {
-            held=false; release.Stop(); capture?.Cancel(); CancelAgent(); HaltAudio();
+            held=false; release.Stop(); DisableHandsFree(); capture?.Cancel(); CancelAgent(); HaltAudio();
             toggle.IsOn=false; preview.Source=null; info.Text="Stopped"; speech.Text="";
         }
         SetupCompanion(stack,toggle,Stop,excluded);
@@ -164,6 +164,7 @@ sealed partial class Assistant
         Probe(toggle,excluded,ready,key!=0);
         window.Closed += (_,_) => {
             closed=true;
+            DisableHandsFree();
             held=false;
             sampler.Stop();
             release.Stop();

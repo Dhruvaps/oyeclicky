@@ -26,7 +26,7 @@ static class BrowserCheck
             <script>
               const source = document.querySelector('#source');
               const target = document.querySelector('#drop');
-              const status = document.querySelector('output:not(#verification)');
+              const status = document.querySelector('output:not(#verification):not(#calcDisplay)');
               let origin;
               source.addEventListener('pointerdown', event => {
                 origin = event.clientX;
@@ -51,7 +51,7 @@ static class BrowserCheck
             <output id="verification">Awaiting click</output>
             <details><summary>Fixture menu</summary><p>Menu content</p></details>
             <section aria-label="Calculator fixture">
-              <button id="calcDisplay" aria-label="Display is 0">0</button>
+              <output id="calcDisplay">Display is 0</output>
               <button onclick="calculateKey('2')">Digit two</button>
               <button onclick="calculateKey('4')">Digit four</button>
               <button onclick="calculateKey('5')">Digit five</button>
@@ -67,8 +67,7 @@ static class BrowserCheck
                   else if (key==='Enter' && left!==null) { shown=String(left*Number(shown)); left=null; }
                   else if (/^[0-9]$/.test(key)) shown=shown==='0'?key:shown+key;
                   const display=document.querySelector('#calcDisplay');
-                  display.textContent=shown;
-                  display.setAttribute('aria-label','Display is '+shown);
+                  display.textContent='Display is '+shown;
                 }
                 document.addEventListener('keydown',event=>{
                   if (/^[0-9*]$/.test(event.key) || ['Enter','Escape'].includes(event.key)) {
@@ -174,12 +173,15 @@ static class BrowserCheck
                     if(authorization.Evaluate(new(click,desktop,item.Name,item.Parent,Grounded:true))!=TaskPermission.Authorized)
                         throw new Exception("Ordinary Calculator action asked for approval");
                     WindowsTools.VerifyTaskTarget(desktop,token);
-                    await WindowsTools.Act(current,item,click,token);
+                    try { await WindowsTools.Act(current,item,click,token); }
+                    catch(Exception ex) { throw new InvalidOperationException($"Calculator fixture on {buttonName} expected {display}, saw {Display()}",ex); }
                 }
             }
             if(Display()!="Display is 8820") throw new Exception("Dynamic Calculator steps did not verify 8820");
             Console.WriteLine("Verified 8820 through dynamically scoped native clicks without additional authorization");
-            var keyed=await WindowsTools.EnterCalculation(hwnd,calculation,Display,"test",token);
+            string keyed;
+            try { keyed=await WindowsTools.EnterCalculation(hwnd,calculation,Display,"test",token); }
+            catch(Exception ex) { throw new InvalidOperationException($"Calculator native sequence ended at {Display()}",ex); }
             if(!keyed.Contains("8820") || Display()!="Display is 8820")
                 throw new Exception("Native Calculator key sequence did not verify 8820");
             Console.WriteLine("Verified Calculator native keystrokes and display readback");

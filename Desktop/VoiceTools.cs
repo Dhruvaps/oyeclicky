@@ -19,6 +19,10 @@ sealed partial class Assistant
     VoiceMeter voiceMeter=null!;
     Listener? listener;
     Speaker? speaker;
+    Microsoft.UI.Xaml.DispatcherTimer? handsFreeTimer;
+    ToggleSwitch? handsFree;
+    bool handsFreeRecording;
+    long quietUntil;
 
     partial void AddVoice(StackPanel stack)
     {
@@ -35,6 +39,38 @@ sealed partial class Assistant
         };
         stack.Children.Insert(stack.Children.IndexOf(voiceMeter)+1,readback);
         stack.Children.Insert(stack.Children.IndexOf(readback)+1,play);
+    }
+
+    ToggleSwitch HandsFreeControl()
+    {
+        handsFree=new ToggleSwitch {Header="Hands-free microphone (local listening between requests)"};
+        handsFreeTimer=new Microsoft.UI.Xaml.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(200)};
+        handsFreeTimer.Tick+=(_,_)=>{
+            if(closed || handsFree?.IsOn!=true || held || turn!=null || agent!=null ||
+                Stopwatch.GetTimestamp()<quietUntil) return;
+            if(!File.Exists(Path.Combine(models,"silero_vad.onnx"))) {
+                handsFree.IsOn=false;
+                speech.Text="Install the local voice models to use hands-free listening.";
+                return;
+            }
+            var submission=new VoiceSubmission();
+            submission.Release();
+            RunAudio((source,report)=>Record(CancellationToken.None,source.Token,report,true),null,submission,inputRevision,true);
+        };
+        handsFree.Toggled+=(_,_)=>{
+            if(handsFree.IsOn) handsFreeTimer.Start();
+            else {
+                handsFreeTimer.Stop();
+                if(handsFreeRecording) turn?.Cancel();
+            }
+        };
+        return handsFree;
+    }
+
+    void DisableHandsFree()
+    {
+        handsFreeTimer?.Stop();
+        if(!closed && handsFree!=null) handsFree.IsOn=false;
     }
 
     partial void HaltAudio()
@@ -67,13 +103,14 @@ sealed partial class Assistant
         RunAudio((source, report)=>Record(release.Token,source.Token,report),release,submission,revision);
     }
 
-    async void RunAudio(Func<CancellationTokenSource,Action<string>,Task<string?>> operation, CancellationTokenSource? release=null, VoiceSubmission? submission=null,int revision=0)
+    async void RunAudio(Func<CancellationTokenSource,Action<string>,Task<string?>> operation, CancellationTokenSource? release=null, VoiceSubmission? submission=null,int revision=0,bool automatic=false)
     {
         HaltAudio();
         releaseMic=release;
         voiceSubmission=submission;
+        handsFreeRecording=automatic;
         var queue=speech.DispatcherQueue;
-        using var source=new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var source=new CancellationTokenSource(TimeSpan.FromSeconds(automatic?25:90));
         turn=source;
         var audioClock=Stopwatch.StartNew();
         bool firstPartial=true;
@@ -111,20 +148,26 @@ sealed partial class Assistant
             speech.Text=text switch { null=>"Playback complete", ""=>"No speech detected", _=>"Transcript ready" };
             if (text!=null && voiceSubmission==submission) {
                 if (Proposal.Stop(text)) onTranscript?.Invoke(text);
-                else if (submission?.Complete(text) is { } command) onTranscript?.Invoke(command);
+                else if (submission?.Complete(text) is { } command) {
+                    if (automatic && handsFree?.IsOn==true) Converse(command);
+                    else if(!automatic) onTranscript?.Invoke(command);
+                }
             }
         } catch (OperationCanceledException) {
             if (!closed && turn==source) speech.Text="Audio stopped";
         } catch (Exception ex) {
             LogEvent(JournalEvent.VoiceFailed,audioClock.ElapsedMilliseconds,ex.HResult);
-            if (!closed && turn==source && !source.IsCancellationRequested) speech.Text=ex.Message;
+            if (!closed && turn==source && !source.IsCancellationRequested) {
+                if(automatic) DisableHandsFree();
+                speech.Text=ex.Message;
+            }
         } finally {
-            if (turn==source) { voiceMeter.Stop(hide:!closed); turn=null; releaseMic=null; }
+            if (turn==source) { voiceMeter.Stop(hide:!closed); turn=null; releaseMic=null; handsFreeRecording=false; }
             release?.Dispose();
         }
     }
 
-    async Task<string?> Record(CancellationToken released, CancellationToken token, Action<string> report)
+    async Task<string?> Record(CancellationToken released,CancellationToken token,Action<string> report,bool automatic=false)
     {
         Models.Require(models,"","silero_vad.onnx");
         token.ThrowIfCancellationRequested();
@@ -139,7 +182,7 @@ sealed partial class Assistant
         };
         mic.RecordingStopped+=(_,e)=>channel.Writer.TryComplete(e.Exception);
         mic.StartRecording();
-        report("● Microphone on • release to finish");
+        report(automatic?"● Microphone on • hands-free":"● Microphone on • release to finish");
         using var stop=token.Register(mic.StopRecording);
         using var finish=released.Register(mic.StopRecording);
         try {
@@ -149,15 +192,26 @@ sealed partial class Assistant
         } finally { mic.StopRecording(); channel.Writer.TryComplete(); }
     }
 
-    async Task<string?> Play(string text, CancellationToken token, Action<string> report)
+    async IAsyncEnumerable<string> OnePhrase(string text)
+    {
+        yield return text;
+        await Task.CompletedTask;
+    }
+
+    Task<string?> Play(string text,CancellationToken token,Action<string> report) =>
+        PlayPhrases(OnePhrase(text),token,report);
+
+    async Task<string?> PlayPhrases(IAsyncEnumerable<string> phrases,CancellationToken token,Action<string> report)
     {
         speaker??=new Speaker(models);
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(token);
         var chunks=Channel.CreateBounded<(int Rate,float[] Samples)>(2);
         var producer=Task.Run(async () => {
             try {
-                foreach (var chunk in speaker.Synthesize(text,lifetime.Token))
-                    await chunks.Writer.WriteAsync(chunk,lifetime.Token);
+                await foreach(string phrase in phrases.WithCancellation(lifetime.Token)) {
+                    foreach (var chunk in speaker.Synthesize(phrase,lifetime.Token))
+                        await chunks.Writer.WriteAsync(chunk,lifetime.Token);
+                }
                 chunks.Writer.TryComplete();
             } catch(Exception ex) { chunks.Writer.TryComplete(ex); }
         });
