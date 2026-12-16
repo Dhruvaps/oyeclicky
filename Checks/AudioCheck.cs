@@ -29,6 +29,23 @@ static class AudioCheck
         Console.WriteLine($"final {result} • {blocks} blocks");
         if (!detected || !ended || partials==0 || blocks*512>=pcm.Count ||
             !result.TrimEnd('.').Equals("The quick brown fox jumps over the lazy dog",StringComparison.OrdinalIgnoreCase)) throw new Exception("Speech round trip failed");
+        async IAsyncEnumerable<float[]> Silence() {
+            for (int i=0;i<40;i++) { yield return new float[512]; await Task.Yield(); }
+        }
+        if (await listener.Listen(Silence(), _=>throw new Exception("Partial on silence"),
+            _=>throw new Exception("Activity on silence"),timeout.Token) != "")
+            throw new Exception("Silence produced text");
+        using var interrupted = new CancellationTokenSource();
+        try {
+            await listener.Listen(Feed(),_=>interrupted.Cancel(),_=>{},interrupted.Token);
+            throw new Exception("Active cancellation failed");
+        } catch(OperationCanceledException) when (interrupted.IsCancellationRequested) {}
+        using var speechStop = new CancellationTokenSource();
+        using var phrases = speaker.Synthesize("First phrase. Second phrase.",speechStop.Token).GetEnumerator();
+        if (!phrases.MoveNext()) throw new Exception("Missing first phrase");
+        speechStop.Cancel();
+        try { phrases.MoveNext(); throw new Exception("TTS cancellation failed"); }
+        catch(OperationCanceledException) when (speechStop.IsCancellationRequested) {}
         timeout.Cancel();
         try { await listener.Listen(Feed(),_=>{},_=>{},timeout.Token); throw new Exception("Cancellation failed"); }
         catch(OperationCanceledException) {}

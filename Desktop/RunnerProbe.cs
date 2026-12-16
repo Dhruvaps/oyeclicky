@@ -4,6 +4,14 @@ using OyeClicky;
 
 sealed partial class Assistant
 {
+    static void LogFailure(Exception ex)
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true") return;
+        try {
+            File.AppendAllText(Path.Combine(AppContext.BaseDirectory,"probe.txt"),ex.ToString()+Environment.NewLine);
+        } catch (IOException) {}
+    }
+
     // A dedicated run on an ephemeral hosted runner. Never persist screen content.
     async void Probe(ToggleSwitch toggle, bool excluded)
     {
@@ -31,6 +39,11 @@ sealed partial class Assistant
             var result=await Task.Run(()=>Capture.Snapshot(display,deadline.Token));
             using var frame=result.Frame;
             Log($"{result.Backend} {frame.PixelWidth}x{frame.PixelHeight} acquisition {clock.ElapsedMilliseconds} ms");
+            if (result.Backend=="WGC") {
+                clock.Restart();
+                using var fallback=await Task.Run(()=>Capture.Duplicate(display,deadline.Token));
+                Log($"DXGI {fallback.PixelWidth}x{fallback.PixelHeight} acquisition {clock.ElapsedMilliseconds} ms");
+            }
         } catch (Exception ex) { Log($"probe unavailable {ex.GetType().Name} {ex.HResult:X8}"); }
         finally { panel!.Close(); }
     }

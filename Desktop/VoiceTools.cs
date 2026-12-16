@@ -11,12 +11,13 @@ sealed partial class Assistant
     readonly SemaphoreSlim audioLock = new(1);
     CancellationTokenSource? turn;
     CancellationTokenSource? releaseMic;
-    readonly TextBox readback = new() { Header="Local speech • transcript or typed text", MaxLength=1024 };
+    TextBox readback = null!;
     Listener? listener;
     Speaker? speaker;
 
     partial void AddVoice(StackPanel stack)
     {
+        readback = new() { Header="Local speech • transcript or typed text", MaxLength=1024 };
         var play = new Button { Content="Read aloud" };
         play.Click += (_,_) => {
             if (held || string.IsNullOrWhiteSpace(readback.Text)) return;

@@ -63,7 +63,7 @@ internal static class Capture
         }
     }
 
-    static SoftwareBitmap Duplicate(nint monitor, CancellationToken token)
+    internal static SoftwareBitmap Duplicate(nint monitor, CancellationToken token)
     {
         using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
         for (uint i = 0; factory.EnumAdapters1(i, out var adapter).Success; i++)

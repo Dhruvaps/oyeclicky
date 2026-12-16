@@ -31,7 +31,6 @@ jobs:
           path: artifacts/win-x64/
           if-no-files-found: error
       - name: Measure hosted runner only
-        continue-on-error: true
         shell: pwsh
         run: ./scripts/runner-probe.ps1
       - name: Exercise real local speech models

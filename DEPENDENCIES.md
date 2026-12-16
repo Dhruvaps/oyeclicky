@@ -24,3 +24,28 @@
 | System.Numerics.Tensors | 9.0.0 | MIT |
 
 GitHub metadata for references only. farzaa/clicky, prasanthsasikumar/openclicky and morluto/rea report MIT. k2-fsa/sherpa-onnx reports Apache-2.0. No reference code or model weights were imported. Model licenses require independent review.
+
+## Capture and voice packages
+
+|Package|Version|License declaration|
+|---|---|---|
+| NAudio.Core | 2.2.1 | MIT |
+| NAudio.Wasapi | 2.2.1 | MIT |
+| SharpGen.Runtime | 2.4.2-beta | MIT |
+| SharpGen.Runtime.COM | 2.4.2-beta | MIT |
+| Vortice.DXGI | 3.8.3 | MIT |
+| Vortice.Direct3D11 | 3.8.3 | MIT |
+| Vortice.DirectX | 3.8.3 | MIT |
+| Vortice.Mathematics | 2.1.0 | MIT |
+| org.k2fsa.sherpa.onnx | 1.13.8 | Apache-2.0 |
+| org.k2fsa.sherpa.onnx.runtime.android-arm64 | 1.13.8 | Apache-2.0 |
+| org.k2fsa.sherpa.onnx.runtime.android-x64 | 1.13.8 | Apache-2.0 |
+| org.k2fsa.sherpa.onnx.runtime.linux-arm64 | 1.13.8 | Apache-2.0 |
+| org.k2fsa.sherpa.onnx.runtime.linux-x64 | 1.13.8 | Apache-2.0 |
+| org.k2fsa.sherpa.onnx.runtime.osx-arm64 | 1.13.8 | Apache-2.0 |
+| org.k2fsa.sherpa.onnx.runtime.osx-x64 | 1.13.8 | Apache-2.0 |
+| org.k2fsa.sherpa.onnx.runtime.win-arm64 | 1.13.8 | Apache-2.0 |
+| org.k2fsa.sherpa.onnx.runtime.win-x64 | 1.13.8 | Apache-2.0 |
+| org.k2fsa.sherpa.onnx.runtime.win-x86 | 1.13.8 | Apache-2.0 |
+
+Model files are separate downloads from k2-fsa/sherpa-onnx. The Kokoro archive includes Apache-2.0. Check [Kroko ASR terms](https://huggingface.co/Banafo/Kroko-ASR) before use. License access was blocked here. Review each model and bundled eSpeak data before redistribution. The setup script pins SHA-256 values.

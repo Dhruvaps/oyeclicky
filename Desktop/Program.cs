@@ -25,17 +25,25 @@ sealed partial class Assistant : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        UnhandledException += (_,e) => LogFailure(e.Exception);
+        try { Launch(); }
+        catch (Exception ex) { LogFailure(ex); throw; }
+    }
+
+    void Launch()
+    {
         var title = new Microsoft.Windows.ApplicationModel.Resources.ResourceLoader().GetString("PanelTitle");
         panel = new Window { Title = title };
         panel.AppWindow.Resize(new(510, 800));
         var cyan = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 64, 233, 255));
         var status = new TextBlock { Text = "Pointer off", Foreground = cyan };
         var toggle = new ToggleSwitch { Header = "Highlight cursor" };
-        panel.Content = new StackPanel {
+        var stack = new StackPanel {
             Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 8, 23, 44)),
             RequestedTheme = ElementTheme.Dark, Padding = new Thickness(24), Spacing = 12,
             Children = { new TextBlock { Text = title, FontSize = 24 }, toggle, status }
         };
+        panel.Content = new ScrollViewer { Content = stack };
         marker = new Window { Content = new Grid { Background = cyan } };
         var presenter = OverlappedPresenter.CreateForContextMenu();
         presenter.SetBorderAndTitleBar(false, false);
@@ -80,7 +88,7 @@ sealed partial class Assistant : Application
             updates++; totalUpdates++;
             status.Text = $"X {p.X}   Y {p.Y}   DPI {dpi}";
         };
-        Tools(panel, handle, toggle);
+        Tools(panel, handle, toggle, stack);
         panel.Closed += (_, _) => { timer.Stop(); marker.Close(); };
         panel.Activate();
     }

@@ -28,3 +28,5 @@ Managed compilation and 21 local checks passed. Added WGC snapshots, DXGI duplic
 ## Voice milestone
 
 Windows run 49701015091 built the capture milestone and passed 21 checks. The subsequent voice changes passed 25 local regression checks and managed compilation. With checksum-verified models, a Linux CPU test synthesized a sentence with Kokoro, detected speech and silence using Silero, produced two partial Zipformer transcripts, and recognized the complete sentence after extending final decoder padding. WASAPI recording, playback, interruption and Windows UI behavior need laptop testing. Models are installed separately by setup-voice.ps1.
+
+Windows run 49701603862 passed the model test but its optional launch probe exited early (0xC000027B). Avoid that artifact. UI controls now initialize during launch and the scroll container owns the panel from creation. The workflow now requires process launch and records managed launch exceptions on the runner.

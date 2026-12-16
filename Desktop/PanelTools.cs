@@ -25,9 +25,9 @@ sealed partial class Assistant
     Subclass? hook;
     int updates, totalUpdates;
     bool held, closed;
-    readonly TextBlock speech = new() { TextWrapping = TextWrapping.Wrap };
-    readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap };
-    readonly Image preview = new() { MaxHeight = 190 };
+    TextBlock speech = null!;
+    TextBlock info = null!;
+    Image preview = null!;
     CancellationTokenSource? capture;
     partial void Talk(bool down);
     partial void HaltAudio();
@@ -76,11 +76,11 @@ sealed partial class Assistant
         } finally { capture = null; if (!closed) button.IsEnabled = true; }
     }
 
-    void Tools(Window window, nint markerHandle, ToggleSwitch toggle)
+    void Tools(Window window, nint markerHandle, ToggleSwitch toggle, StackPanel stack)
     {
-        var stack = (StackPanel)window.Content;
-        window.Content = null;
-        window.Content = new ScrollViewer { Content = stack };
+        speech = new() { TextWrapping = TextWrapping.Wrap };
+        info = new() { TextWrapping = TextWrapping.Wrap };
+        preview = new() { MaxHeight = 190 };
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
         bool excluded = SetWindowDisplayAffinity(markerHandle,0x11);
         var current = new TextBlock { MaxLines=1, TextTrimming=TextTrimming.CharacterEllipsis };
