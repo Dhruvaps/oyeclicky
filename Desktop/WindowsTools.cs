@@ -49,6 +49,60 @@ internal static class WindowsTools
         return value.ToString();
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo {
+        public int Size,Flags;
+        public nint Active,Focus,Capture,MenuOwner,MoveSize,Caret;
+        public int Left,Top,Right,Bottom;
+    }
+
+    [DllImport("user32")] static extern bool GetGUIThreadInfo(uint thread,ref GuiThreadInfo info);
+    [DllImport("user32",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern nint SendMessageTimeoutW(
+        nint window,uint message,nuint capacity,StringBuilder output,uint flags,uint timeout,out nuint result);
+
+    static Func<string>? NotepadEditor(WindowView document, CancellationToken token)
+    {
+        RequireFocus(document.Handle,token);
+        if (!IsApp(document.Handle,"notepad")) return null;
+        var ui=Client();
+        var editor=ui.GetFocusedElement();
+        if (editor.CurrentProcessId==document.Pid && editor.CurrentIsPassword==0 &&
+            editor.CurrentControlType is 50004 or 50030) {
+            Func<string>? read=editor.GetCurrentPattern(10014) is IUIAutomationTextPattern text
+                ? ()=>text.DocumentRange.GetText(1024)
+                : editor.GetCurrentPattern(10002) is IUIAutomationValuePattern value && value.CurrentIsReadOnly==0
+                    ? ()=>value.CurrentValue : null;
+            if (read!=null) {
+                string identity=Id(editor);
+                return ()=>{
+                    RequireFocus(document.Handle,token);
+                    if (Id(ui.GetFocusedElement())!=identity) throw new InvalidOperationException("Notepad editor focus changed");
+                    return read();
+                };
+            }
+        }
+        // Classic Notepad exposes its document through the Win32 edit control.
+        nint edit=FocusedEdit(document);
+        if(edit==0) return null;
+        return ()=>{
+            RequireFocus(document.Handle,token);
+            if(FocusedEdit(document)!=edit) throw new InvalidOperationException("Notepad editor focus changed");
+            var text=new StringBuilder(1024);
+            if (SendMessageTimeoutW(edit,0x000D,(nuint)text.Capacity,text,2,500,out _)==0)
+                throw new IOException("Could not read the Notepad document");
+            return text.ToString();
+        };
+    }
+
+    static nint FocusedEdit(WindowView document)
+    {
+        var info=new GuiThreadInfo{Size=Marshal.SizeOf<GuiThreadInfo>()};
+        var thread=GetWindowThreadProcessId(document.Handle,out _);
+        if (thread==0 || !GetGUIThreadInfo(thread,ref info) || info.Focus==0 ||
+            GetAncestor(info.Focus,2)!=document.Handle || WindowClass(info.Focus)!="Edit") return 0;
+        return info.Focus;
+    }
+
     static IUIAutomation Client() => new CUIAutomation();
     internal static string Name(nint hwnd) {
         var b=new StringBuilder(256);
@@ -237,21 +291,15 @@ internal static class WindowsTools
                 var document=Inspect(notepad,token);
                 await Focus(document,token);
                 Keys(notepad,token,17,78); // Open a new document rather than replacing an existing one.
-                IUIAutomationElement? editor=null;
-                IUIAutomationTextPattern? content=null;
+                Func<string>? read=null;
                 await Wait(()=>{
-                    RequireFocus(notepad,token);
-                    editor=Client().GetFocusedElement();
-                    if (editor.CurrentProcessId!=document.Pid || editor.CurrentIsPassword!=0 ||
-                        editor.CurrentControlType is not (50004 or 50030)) return false;
-                    content=editor.GetCurrentPattern(10014) as IUIAutomationTextPattern;
-                    return content!=null && string.IsNullOrWhiteSpace(content.DocumentRange.GetText(2));
+                    read=NotepadEditor(document,token);
+                    return read!=null && read().TrimEnd('\r','\n').Length==0;
                 },token);
+                RequireFocus(notepad,token);
+                if (read!().TrimEnd('\r','\n').Length!=0) throw new InvalidOperationException("Notepad document is no longer blank");
                 TextInput(notepad,routine.Text,token);
-                await Wait(()=>{
-                    RequireFocus(notepad,token);
-                    return content!.DocumentRange.GetText(1024).TrimEnd('\r','\n')==routine.Text;
-                },token);
+                await Wait(()=>read().TrimEnd('\r','\n')==routine.Text,token);
                 return "Typed and verified the text in a new Notepad document.";
             case "scroll":
                 var view=Inspect(target,token);
