@@ -5,6 +5,7 @@ using OyeClicky;
 static class BrowserCheck
 {
     [DllImport("user32")] static extern nint GetForegroundWindow();
+    [DllImport("user32")] static extern bool SetForegroundWindow(nint hwnd);
     public static async Task Run(string? query)
     {
         if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")
@@ -21,14 +22,24 @@ static class BrowserCheck
             """);
         var launch=new ProcessStartInfo(WindowsTools.Program("chrome")) {UseShellExecute=false};
         foreach(var arg in new[]{"--user-data-dir="+folder,"--no-first-run","--no-default-browser-check",
-            "--force-renderer-accessibility","--new-window",new Uri(page).AbsoluteUri}) launch.ArgumentList.Add(arg);
+            "--force-renderer-accessibility","--disable-search-engine-choice-screen","--disable-sync",
+            "--disable-features=ChromeWhatsNewUI,PrivacySandboxSettings4,SignInPromo,SigninIntercept","--new-window",new Uri(page).AbsoluteUri}) launch.ArgumentList.Add(arg);
         using var proc=Process.Start(launch)!;
         try {
-            await Task.Delay(4000,token);
-            nint hwnd=GetForegroundWindow();
+            nint hwnd=0;
+            for(int i=0;i<40;i++) {
+                await Task.Delay(500,token);
+                proc.Refresh();
+                hwnd=proc.MainWindowHandle;
+                if(hwnd!=0 && proc.MainWindowTitle.Contains("OyeClicky test form")) break;
+            }
+            Console.WriteLine($"Test Chrome: {proc.MainWindowTitle}");
+            if(hwnd==0) throw new Exception("No Chrome window");
+            SetForegroundWindow(hwnd);
+            await Task.Delay(600,token);
             WindowView Inspect() => WindowsTools.Inspect(hwnd,token);
             var initial=Inspect();
-            if(initial.App!="chrome" || !initial.Title.Contains("OyeClicky test form"))
+            if(hwnd!=GetForegroundWindow() || initial.App!="chrome" || !initial.Title.Contains("OyeClicky test form"))
                 throw new InvalidOperationException("Chrome did not focus the test form");
             ControlRef Target(WindowView v,string name,int kind) => v.Controls.FirstOrDefault(x=>x.Name==name && x.Kind==kind)
                 ?? throw new Exception($"Missing {name} among {v.Controls.Count} controls");
