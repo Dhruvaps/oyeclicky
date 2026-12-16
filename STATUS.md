@@ -1,10 +1,25 @@
 # OyeClicky status
 
+## Current companion test build
+
+[Windows run 49709241991](https://github.com/Dhruvaps/oyeclicky/actions/runs/49709241991) passed at 9655a37. [Download unsigned x64 ZIP](https://github.com/Dhruvaps/oyeclicky/actions/runs/49709241991/artifacts/16958393310) (310,024,889 bytes). SHA-256 `438835171c49edbc0e0d1588bce561cd83ed5ec0806650be00cd49f5c9b3d0b2`. See [Windows instructions](WINDOWS.md).
+
+All 33 regression checks passed. Hosted Windows verified launch and exit, official Codex protocol and browser sign-in URL generation with an isolated profile, 27 UI Automation controls, hotkey registration, both capture backends, model speech round trip, interruption checks and local recognition of synthesized Stop. The official client is bundled. Speech models remain separate.
+
+| Acceptance | Evidence and remaining work |
+|---|---|
+| A. Screen Q&A | Real monitor capture and speech synthesis passed separately. Live vision response pending. |
+| B. Pointing | Real Close control resolved in Chrome. Model choice and visible pointer accuracy pending. |
+| C. Chrome search | Direct integration test verified the search. Voice-to-model planning and confirmation sequence pending. |
+| D. Stop | Local spoken command matching and cancellation tests passed. Test physical interruption during playback and desktop actions. |
+
+The cloud proxy denied the live Codex endpoint. A connected laptop sign-in and real model turns are still required. No synthetic model responses were substituted.
+
 ## Laptop baseline at 4d4cad9
 
 The user confirmed real microphone recognition of “Search for cars on new tab in Chrome” on Windows. Reported CPU was 0.2% and RAM was 326.9 MiB. This was a spot reading during validation. Recognition did not establish browser execution. Preserve the earlier user-confirmed cursor tracking, click-through and toggle-off behavior.
 
-## Current Windows test build
+## Speech baseline artifact
 
 [Run 49703278188](https://github.com/Dhruvaps/oyeclicky/actions/runs/49703278188) passed at 4d4cad9. [Download the unsigned x64 ZIP](https://github.com/Dhruvaps/oyeclicky/actions/runs/49703278188/artifacts/16956846405) and follow [WINDOWS.md](WINDOWS.md) for local speech setup. SHA-256 `ebd9473ed9facc7e6e0849d4d54ded34ad9f83a1b6763d774b9389d43fc6830a`.
 
@@ -31,7 +46,7 @@ The user launched the diagnostic on their laptop and confirmed smooth cursor tra
 
 ## Remaining checks
 
-Check mixed DPI, foreground title accuracy, visual marker exclusion, shortcut delivery, real WASAPI input and playback, cancellation latency and ultrawide performance on the laptop. No AI responses, desktop automation or installer are included.
+Check mixed DPI, foreground title accuracy, visual marker exclusion, shortcut delivery, real WASAPI input and playback, cancellation latency and ultrawide performance on the laptop. These checks refer to the speech baseline. Companion changes are tracked separately.
 
 ## Capture and controls milestone
 
