@@ -1,5 +1,13 @@
 # OyeClicky status
 
+## Current Windows test build
+
+[Run 49703278188](https://github.com/Dhruvaps/oyeclicky/actions/runs/49703278188) passed at 4d4cad9. [Download the unsigned x64 ZIP](https://github.com/Dhruvaps/oyeclicky/actions/runs/49703278188/artifacts/16956846405) and follow [WINDOWS.md](WINDOWS.md) for local speech setup. SHA-256 `ebd9473ed9facc7e6e0849d4d54ded34ad9f83a1b6763d774b9389d43fc6830a`.
+
+Windows CI passed 25 regression checks, the real model round trip and cancellation checks. WinUI launched and exited cleanly. Both shortcuts registered, a foreground handle resolved, and Windows accepted the marker exclusion request. WGC and directly invoked DXGI both supplied frames to the preview. Automatic failover on a real WGC failure remains untested. See [measurements](BENCHMARK_RESULTS.md).
+
+## Initial setup
+
 The remote advertised no refs. The initial checkout had no commits or existing files. This Linux x64 host exposes 5 CPUs and a 32 GiB memory limit. The requested Windows machine and D drive were unavailable.
 
 ## Verified here
@@ -19,7 +27,7 @@ The user launched the diagnostic on their laptop and confirmed smooth cursor tra
 
 ## Remaining checks
 
-Use Windows CI for MakePri and WINDOWS.md for interactive Windows 11 x64 checks. No speech, AI, capture, automated input, memory, installer or performance gates have passed. The desktop code currently implements only a cursor diagnostic.
+Check mixed DPI, foreground title accuracy, visual marker exclusion, shortcut delivery, real WASAPI input and playback, cancellation latency and ultrawide performance on the laptop. No AI responses, desktop automation or installer are included.
 
 ## Capture and controls milestone
 
