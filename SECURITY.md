@@ -15,3 +15,5 @@ The rolling diagnostic journal excludes transcripts, titles, screenshots, thread
 
 
 Installation and staging are per user. An opt-in update checks only the project's GitHub releases and requires the release asset's SHA-256, file size and executable version to match. The update uses the local installer and keeps earlier versions. Windows execution policy and trust prompts still apply to this unsigned release candidate.
+
+The diagnostic AuthorizationDecision event uses extra values 0 for denied, 1 for authorized, 2 for scope approval and 3 for individual confirmation. AuthorizationGranted records consent and AuthorizationRevoked records the end or replacement of a scope. The exported tool legend maps the operation IDs. A locally routed task uses operation ID -1.

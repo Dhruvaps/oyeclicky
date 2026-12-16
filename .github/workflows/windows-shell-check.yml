@@ -1,0 +1,26 @@
+name: Windows tray and startup integration
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful Windows x64 build run
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  shell:
+    runs-on: windows-2025
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          name: OyeClicky-win-x64
+          path: candidate
+      - name: Test tray callback and per-user startup registration
+        shell: powershell
+        run: ./scripts/check-windows-shell.ps1 -Application ./candidate/OyeClicky.exe
