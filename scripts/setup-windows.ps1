@@ -83,6 +83,8 @@ try {
     if ($LASTEXITCODE) { throw 'Codex protocol failed' }
     Copy-Item "$PSScriptRoot/setup-voice.ps1" $out -Force
     Copy-Item "$PSScriptRoot/install-windows.ps1" $out -Force
+    Copy-Item "$PSScriptRoot/update-windows.ps1" $out -Force
+    if ($CI) { & "$out/update-windows.ps1" -VerifyVersionRules }
     if ($CI) {
         $installRoot = Join-Path $env:RUNNER_TEMP ("OyeClicky-install-" + [guid]::NewGuid().ToString('N'))
         $links = Join-Path $installRoot 'Shortcuts'

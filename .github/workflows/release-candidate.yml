@@ -1,0 +1,64 @@
+name: Publish Windows release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful Windows x64 workflow run on main
+        type: string
+        required: true
+      tag:
+        description: Candidate tag matching the executable version
+        type: string
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: ${{ inputs.build_run }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Verify source build
+        id: source
+        shell: pwsh
+        run: |
+          if ($env:BUILD_RUN -notmatch '^\d+$' -or $env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+-rc\.\d+$') {
+            throw 'A numeric build run and an RC tag are required.'
+          }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:BUILD_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -or $run.conclusion -ne 'success' -or $run.name -ne 'Windows x64' -or
+              $run.head_branch -ne 'main' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) {
+            throw 'Use a successful first-party Windows x64 run on main.'
+          }
+          Add-Content $env:GITHUB_OUTPUT "commit=$($run.head_sha)"
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          name: OyeClicky-win-x64
+          path: candidate
+      - name: Publish verified packaged build
+        shell: pwsh
+        env:
+          BUILD_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          $program = Join-Path $PWD 'candidate\OyeClicky.exe'
+          $version = (Get-Item -LiteralPath $program).VersionInfo.ProductVersion.Split('+')[0]
+          if ("v$version" -ne $env:RELEASE_TAG -or !(Test-Path candidate/update-windows.ps1)) {
+            throw 'Release tag must match the packaged executable and updater.'
+          }
+          Compress-Archive -Path candidate/* -DestinationPath OyeClicky-win-x64.zip
+          $notes = Join-Path $env:RUNNER_TEMP 'oye-release.md'
+          @"
+          Unsigned Windows x64 release candidate. Extract the ZIP and launch OyeClicky.exe or run install-windows.ps1 from the extracted folder.
+
+          Build https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:BUILD_RUN
+          "@ | Set-Content -LiteralPath $notes
+          $publishArgs = @('release','create',$env:RELEASE_TAG,'OyeClicky-win-x64.zip','--repo',$env:GITHUB_REPOSITORY,
+              '--prerelease','--target',$env:BUILD_COMMIT,'--title',"OyeClicky $env:RELEASE_TAG",'--notes-file',$notes)
+          gh @publishArgs
+          if ($LASTEXITCODE) { throw 'Release candidate publication failed.' }

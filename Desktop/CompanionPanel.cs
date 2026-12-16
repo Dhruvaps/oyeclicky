@@ -13,6 +13,9 @@ sealed partial class Assistant
 {
     static string home => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OyeClicky","companion");
     static readonly string cli=Path.Combine(AppContext.BaseDirectory,"codex","codex-x86_64-pc-windows-msvc.exe");
+    static readonly JsonSerializerOptions RequestJson=new() {
+        DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
     static string SessionFile => Path.Combine(home,"thread.txt");
     CancellationTokenSource? agent;
     System.Drawing.Point? pin;
@@ -129,7 +132,7 @@ sealed partial class Assistant
         usageText=new TextBlock{Text="No Codex usage reported for this chat yet",TextWrapping=TextWrapping.Wrap};
         var settings=new StackPanel {Spacing=6,Children={
             new TextBlock{Text="Codex stores threads locally. Shared images include the entire target monitor. Account limits apply.",TextWrapping=TextWrapping.Wrap},
-            share,mode,speak,voiceAsk,HandsFreeControl(),floating,theme,DiagnosticsControls()}};
+            share,mode,speak,voiceAsk,HandsFreeControl(),floating,theme,DiagnosticsControls(),UpdateControls()}};
         int at=stack.Children.IndexOf(readback)+1;
         foreach(var control in new UIElement[]{
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={ask,fresh}},
@@ -410,6 +413,8 @@ sealed partial class Assistant
             nint previousPointWindow=rememberedPoint?.Window ?? 0;
             ScreenImage? screen=null;
             string? sentHash=null;
+            string? sentControls=null;
+            string? sentWindows=null;
             for(int step=1;step<=16;step++) {
                 token.ThrowIfCancellationRequested();
                 string? image=null;
@@ -437,19 +442,28 @@ sealed partial class Assistant
                     captureImage=false;
                 }
                 token.ThrowIfCancellationRequested();
-                var prompt=JsonSerializer.Serialize(new {
+                var controls=view?.Controls.Where(c=>screen==null || screen.Bounds.Contains(c.X,c.Y))
+                    .Select(c=>c.Describe()).ToArray();
+                var windowLabels=includeWindows?windows.Select(w=>w.Label).ToArray():null;
+                string? controlContext=controls==null?null:JsonSerializer.Serialize(controls,RequestJson);
+                string? windowContext=windowLabels==null?null:JsonSerializer.Serialize(windowLabels,RequestJson);
+                bool reuseControls=controlContext!=null && controlContext==sentControls;
+                bool reuseWindows=windowContext!=null && windowContext==sentWindows;
+                string Prompt(bool reuse) => JsonSerializer.Serialize(new {
                     userRequest=request,step,observation,screenPermission=share.IsOn,desktopMode=Mode.ToString(),
                     screen=screen?.Bounds,
                     window=view?.Description,
-                    windows=includeWindows?windows.Select(w=>w.Label):null,
+                    windows=reuse && reuseWindows?null:windowLabels,
                     lastPoint=previousPointWindow==target && previousPoint!=null
                         ?new {id=previousPoint.Id,label=previousPoint.Name}:null,
-                    controls=view?.Controls.Where(c=>screen==null || screen.Bounds.Contains(c.X,c.Y)).Select(c=>c.Describe())
-                });
+                    controls=reuse && reuseControls?null:controls,
+                    sameControls=reuse && reuseControls,
+                    sameWindows=reuse && reuseWindows
+                },RequestJson);
                 aiStatus.Text=$"Codex • step {step}"+(screen!=null?" • screen shared":"");
                 var proposedImage=image ?? screen?.Url;
                 var proposedThread=conversation.Thread;
-                var proposal=await conversation.Run(client.Thread, thread=>client.Ask(thread,prompt,
+                var proposal=await conversation.Run(client.Thread, thread=>client.Ask(thread,Prompt(thread==proposedThread),
                     thread==proposedThread || proposedThread==null ? image : proposedImage,phrase=>{
                     token.ThrowIfCancellationRequested();
                     conversation.MarkAnswerStarted();
@@ -467,6 +481,8 @@ sealed partial class Assistant
                     SaveThread(id);
                 },token);
                 token.ThrowIfCancellationRequested();
+                if(controlContext!=null) sentControls=controlContext;
+                if(windowContext!=null) sentWindows=windowContext;
                 int operation=DiagnosticJournal.Operation(proposal.Action);
                 LogEvent(JournalEvent.ToolProposed,taskClock.ElapsedMilliseconds,operation);
                 if(proposal.Action=="answer") {
@@ -648,6 +664,7 @@ sealed partial class Assistant
                 target=result.Item1;
                 blank=result.Item2;
                 view=null;
+                sentControls=null;
                 observation=$"VERIFIED {proposal.Action}: {proposal.Value}. Inspect again for new control IDs.";
                 aiStatus.Text=observation;
             }

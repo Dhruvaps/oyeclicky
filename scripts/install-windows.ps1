@@ -2,13 +2,14 @@
 param(
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Programs\OyeClicky'),
     [string]$ShortcutDirectory = (Join-Path ([Environment]::GetFolderPath('Programs')) 'OyeClicky'),
+    [string]$PackageDirectory = $PSScriptRoot,
     [switch]$NoShortcut
 )
 $ErrorActionPreference = 'Stop'
 if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or ![Environment]::Is64BitOperatingSystem) {
     throw 'The OyeClicky package requires 64-bit Windows.'
 }
-$source = [IO.Path]::GetFullPath($PSScriptRoot)
+$source = [IO.Path]::GetFullPath($PackageDirectory)
 $root = [IO.Path]::GetFullPath($InstallRoot)
 if ($source -eq $root -or $root.StartsWith($source.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Choose an installation directory outside the extracted package.'
