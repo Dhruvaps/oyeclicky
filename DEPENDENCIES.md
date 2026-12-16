@@ -1,0 +1,26 @@
+# Dependency inventory
+
+.NET SDK 10.0.405. NuGet package metadata from the Linux restore, including build tools and targeting packs. File names refer to the corresponding package root. Review redistribution terms before shipping.
+
+|Package|Version|License declaration|
+|---|---|---|
+| Microsoft.NETCore.App.Host.win-x64 | 10.0.16 | MIT |
+| Microsoft.Web.WebView2 | 1.0.3179.45 | LICENSE.txt |
+| Microsoft.Windows.SDK.BuildTools | 10.0.26100.4654 | https://aka.ms/WinSDKLicenseURL |
+| Microsoft.Windows.SDK.BuildTools.MSIX | 1.7.20250829.1 | sdk_license.txt |
+| Microsoft.Windows.SDK.NET.Ref | 10.0.19041.57 | https://aka.ms/WinSDKLicenseURL |
+| Microsoft.WindowsAppSDK | 1.8.260921001 | license.txt |
+| Microsoft.WindowsAppSDK.AI | 1.8.79 | license.txt |
+| Microsoft.WindowsAppSDK.Base | 1.8.251216001 | license.txt |
+| Microsoft.WindowsAppSDK.DWrite | 1.8.25122902 | license.txt |
+| Microsoft.WindowsAppSDK.Foundation | 1.8.260505001 | license.txt |
+| Microsoft.WindowsAppSDK.Foundation | 1.8.260803002 | license.txt |
+| Microsoft.WindowsAppSDK.InteractiveExperiences | 1.8.260708001 | license.txt |
+| Microsoft.WindowsAppSDK.ML | 1.8.2223 | license.txt |
+| Microsoft.WindowsAppSDK.Runtime | 1.8.260921001 | license.txt |
+| Microsoft.WindowsAppSDK.Widgets | 1.8.251231004 | license.txt |
+| Microsoft.WindowsAppSDK.WinUI | 1.8.260803003 | license.txt |
+| Microsoft.WindowsDesktop.App.Ref | 10.0.16 | MIT |
+| System.Numerics.Tensors | 9.0.0 | MIT |
+
+GitHub metadata for references only. farzaa/clicky, prasanthsasikumar/openclicky and morluto/rea report MIT. k2-fsa/sherpa-onnx reports Apache-2.0. No reference code or model weights were imported. Model licenses require independent review.
