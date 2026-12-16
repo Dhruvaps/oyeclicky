@@ -81,20 +81,25 @@ sealed partial class Assistant
                 toggle.IsOn=false;
                 var soak=Stopwatch.StartNew();
                 proc.Refresh();
-                long initial=proc.WorkingSet64;
+                long initial=proc.WorkingSet64, initialPrivate=proc.PrivateMemorySize64;
+                int initialHandles=proc.HandleCount;
                 long highest=initial;
+                int seconds=int.TryParse(Environment.GetEnvironmentVariable("OYE_SOAK_SECONDS"),out int duration)
+                    ?Math.Clamp(duration,30,300):60;
                 int frames=0;
-                using var soakLimit=new CancellationTokenSource(TimeSpan.FromSeconds(73));
-                while(soak.Elapsed<TimeSpan.FromSeconds(60)) {
-                    var sample=await Task.Run(()=>Capture.Snapshot(display,soakLimit.Token));
-                    using(sample.Frame) await DisplayFrame(sample.Frame,soakLimit.Token);
+                using var soakLimit=new CancellationTokenSource(TimeSpan.FromSeconds(seconds+20));
+                while(soak.Elapsed<TimeSpan.FromSeconds(seconds)) {
+                    using var bitmap=frames%2==0
+                        ?(await Task.Run(()=>Capture.Snapshot(display,soakLimit.Token))).Frame
+                        :await Task.Run(()=>Capture.Duplicate(display,soakLimit.Token));
+                    await DisplayFrame(bitmap,soakLimit.Token);
                     frames++;
                     proc.Refresh();
                     highest=Math.Max(highest,proc.WorkingSet64);
-                    await Task.Delay(2200,soakLimit.Token);
+                    await Task.Delay(1800,soakLimit.Token);
                 }
                 proc.Refresh();
-                Log($"Capture soak {soak.Elapsed.TotalSeconds:F1}s {frames} frames, working set start {initial/1048576.0:F1} MiB peak {highest/1048576.0:F1} MiB final {proc.WorkingSet64/1048576.0:F1} MiB");
+                Log($"Capture soak {soak.Elapsed.TotalSeconds:F1}s {frames} frames, working set start {initial/1048576.0:F1} MiB peak {highest/1048576.0:F1} MiB final {proc.WorkingSet64/1048576.0:F1} MiB, private {initialPrivate/1048576.0:F1}→{proc.PrivateMemorySize64/1048576.0:F1} MiB, handles {initialHandles}→{proc.HandleCount}");
             }
         } catch (Exception ex) { Log($"probe unavailable {ex.GetType().Name} {ex.HResult:X8}"); }
         finally { panel!.Close(); }

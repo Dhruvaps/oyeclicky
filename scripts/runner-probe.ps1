@@ -1,9 +1,10 @@
-param([switch]$Soak)
+param([switch]$Soak,[ValidateRange(30,300)][int]$Seconds=60)
 $ErrorActionPreference='Stop'
 $dir = Resolve-Path artifacts/win-x64
 $probeArguments = if ($Soak) { '--runner-probe --runner-soak' } else { '--runner-probe' }
+$env:OYE_SOAK_SECONDS = "$Seconds"
 $app = Start-Process "$dir/OyeClicky.exe" -ArgumentList $probeArguments -WorkingDirectory $dir -PassThru
-$limit = if ($Soak) { 100000 } else { 45000 }
+$limit = if ($Soak) { ($Seconds + 50) * 1000 } else { 45000 }
 if (!$app.WaitForExit($limit)) {
     $app.Kill()
     throw 'Runner diagnostic timed out'
