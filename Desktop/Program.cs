@@ -25,7 +25,8 @@ sealed class Assistant : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        panel = new Window { Title = "OyeClicky" };
+        var title = new Microsoft.Windows.ApplicationModel.Resources.ResourceLoader().GetString("PanelTitle");
+        panel = new Window { Title = title };
         panel.AppWindow.Resize(new(440, 260));
         var cyan = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 64, 233, 255));
         var status = new TextBlock { Text = "Pointer off", Foreground = cyan };
@@ -33,7 +34,7 @@ sealed class Assistant : Application
         panel.Content = new StackPanel {
             Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 8, 23, 44)),
             RequestedTheme = ElementTheme.Dark, Padding = new Thickness(24), Spacing = 12,
-            Children = { new TextBlock { Text = "OyeClicky", FontSize = 24 }, toggle, status }
+            Children = { new TextBlock { Text = title, FontSize = 24 }, toggle, status }
         };
         marker = new Window { Content = new Grid { Background = cyan } };
         var presenter = OverlappedPresenter.CreateForContextMenu();

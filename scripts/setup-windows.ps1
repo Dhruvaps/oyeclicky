@@ -58,7 +58,15 @@ try {
     if ($LASTEXITCODE) { throw 'Publish failed' }
     $index = dotnet msbuild Desktop/Desktop.csproj -p:Configuration=Release -getProperty:ProjectPriFileName
     if ($LASTEXITCODE -or !$index -or $index -notlike '*.pri') { throw 'Cannot determine project PRI name' }
-    Write-Output "Windows resources: $index"
+    $source = dotnet msbuild Desktop/Desktop.csproj -p:Configuration=Release -getProperty:ProjectPriFullPath
+    if ($LASTEXITCODE -or !(Test-Path $source -PathType Leaf)) { throw "No generated index at $source" }
+    Copy-Item -LiteralPath $source -Destination "$out\$index" -Force
+    $dump = Join-Path $PWD 'artifacts\resource-index.xml'
+    & $pri.FullName dump /if "$out\$index" /of $dump /o
+    if ($LASTEXITCODE -or !(Select-String -Path $dump -Pattern 'PanelTitle' -Quiet)) {
+        throw "MakePri failed to verify PanelTitle in $index"
+    }
+    Write-Output "Windows resources: $index contains PanelTitle"
     foreach ($name in 'OyeClicky.exe','Microsoft.UI.Xaml.dll','coreclr.dll',$index) {
         if (!(Test-Path "$out\$name" -PathType Leaf)) { throw "Missing $name" }
     }
