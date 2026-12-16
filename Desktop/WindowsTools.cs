@@ -249,17 +249,20 @@ internal static class WindowsTools
         } catch (ArgumentException) { return false; }
     }
 
+    static List<nint> AppWindows(string app)
+    {
+        var windows=new List<nint>();
+        EnumWindows((window,_)=>{
+            if (IsApp(window,app) && !string.IsNullOrWhiteSpace(Name(window))) windows.Add(window);
+            return true;
+        },0);
+        return windows;
+    }
+
     internal static nint FindApp(string app)
     {
         nint foreground=GetForegroundWindow();
-        if (IsApp(foreground,app)) return foreground;
-        nint found=0;
-        EnumWindows((window,_)=>{
-            if (!IsApp(window,app) || string.IsNullOrWhiteSpace(Name(window))) return true;
-            found=window;
-            return false;
-        },0);
-        return found;
+        return IsApp(foreground,app)?foreground:AppWindows(app).FirstOrDefault();
     }
 
     public static async Task<nint> Switch(string app,CancellationToken token)
@@ -290,15 +293,22 @@ internal static class WindowsTools
                 nint notepad=await Open("notepad",token);
                 var document=Inspect(notepad,token);
                 await Focus(document,token);
-                Keys(notepad,token,17,78); // Open a new document rather than replacing an existing one.
+                var previousWindows=AppWindows("notepad").ToHashSet();
+                Keys(notepad,token,17,78); // Ctrl+N may open a separate window or a document in place.
                 Func<string>? read=null;
+                nint destination=0;
                 await Wait(()=>{
-                    read=NotepadEditor(document,token);
-                    return read!=null && read().TrimEnd('\r','\n').Length==0;
+                    var current=GetForegroundWindow();
+                    if (current!=notepad && (previousWindows.Contains(current) || !IsApp(current,"notepad"))) return false;
+                    var active=current==notepad?document:Inspect(current,token);
+                    read=NotepadEditor(active,token);
+                    if(read==null || read().TrimEnd('\r','\n').Length!=0) return false;
+                    destination=current;
+                    return true;
                 },token);
-                RequireFocus(notepad,token);
+                RequireFocus(destination,token);
                 if (read!().TrimEnd('\r','\n').Length!=0) throw new InvalidOperationException("Notepad document is no longer blank");
-                TextInput(notepad,routine.Text,token);
+                TextInput(destination,routine.Text,token);
                 await Wait(()=>read().TrimEnd('\r','\n')==routine.Text,token);
                 return "Typed and verified the text in a new Notepad document.";
             case "scroll":
