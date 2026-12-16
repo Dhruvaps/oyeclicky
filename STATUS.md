@@ -6,13 +6,17 @@ The remote advertised no refs. The initial checkout had no commits or existing f
 
 - Microsoft .NET 10.0.405 SDK archive matched the release metadata SHA-512. Locked restore succeeded twice.
 - Release execution of Checks passed all 10 cases for monitor mapping, invalid inputs, DPI scaling and overflow.
-- The Desktop Compile target generated OyeClicky.dll containing the cursor interop implementation. No Windows runtime behavior has been verified.
+- The Desktop Compile target generated OyeClicky.dll containing the cursor interop implementation.
 - Reference repository metadata and installed package declarations are recorded in DEPENDENCIES.md. Documentation and redistribution review remain incomplete.
 
 ## Windows validation
 
-See [WINDOWS.md](WINDOWS.md) for CI downloads and local setup. All 15 mapping checks passed locally including five inverse mapping tests. Linux checks compile managed code only. Windows run 49698475940 built the solution, passed all 15 checks and published locally on the runner. Pre-upload checks found no published app index even after querying the project-specific PRI name. The panel title now uses a RESW resource. Setup copies the generated project index and checks PanelTitle via MakePri dump. [Windows x64 run 49699134554](https://github.com/Dhruvaps/oyeclicky/actions/runs/49699134554) passed on f950cf9. All 15 checks passed, MakePri confirmed PanelTitle in OyeClicky.pri, and GitHub stored the [unsigned x64 artifact](https://github.com/Dhruvaps/oyeclicky/actions/runs/49699134554/artifacts/16954986258) (89,963,776 bytes). No interactive launch was performed.
+See [WINDOWS.md](WINDOWS.md) for CI downloads and local setup. All 15 mapping checks passed locally including five inverse mapping tests. Linux checks compile managed code only. Windows run 49698475940 built the solution, passed all 15 checks and published locally on the runner. Pre-upload checks found no published app index even after querying the project-specific PRI name. The panel title now uses a RESW resource. Setup copies the generated project index and checks PanelTitle via MakePri dump. [Windows x64 run 49699134554](https://github.com/Dhruvaps/oyeclicky/actions/runs/49699134554) passed on f950cf9. All 15 checks passed, MakePri confirmed PanelTitle in OyeClicky.pri, and GitHub stored the [unsigned x64 artifact](https://github.com/Dhruvaps/oyeclicky/actions/runs/49699134554/artifacts/16954986258) (89,963,776 bytes). CI did not launch the UI.
 
-## Interactive validation pending
+## Interactive Windows validation
+
+The user launched the diagnostic on their laptop and confirmed smooth cursor tracking, normal click-through and immediate ring removal when toggled off. The screenshot showed 96 DPI. Frame rate, mixed-DPI transitions and focus retention remain unmeasured.
+
+## Remaining checks
 
 Use Windows CI for MakePri and WINDOWS.md for interactive Windows 11 x64 checks. No speech, AI, capture, automated input, memory, installer or performance gates have passed. The desktop code currently implements only a cursor diagnostic.
