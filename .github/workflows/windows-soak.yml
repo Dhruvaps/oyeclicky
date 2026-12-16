@@ -1,0 +1,26 @@
+name: Windows capture soak
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful Windows x64 build run to measure
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          name: OyeClicky-win-x64
+          path: artifacts/win-x64
+      - name: Measure repeated capture on the hosted desktop
+        shell: pwsh
+        run: ./scripts/runner-probe.ps1 -Soak

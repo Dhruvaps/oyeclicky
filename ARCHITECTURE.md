@@ -16,7 +16,7 @@ Keep capture and UI Automation local by default. Treat model tool requests as pr
 
 ## Local commands and guidance
 
-A bounded parser recognizes explicit app launches, switching, scrolling, Chrome searches and opening a blank Notepad document to type. Guide provides visual guidance, Review asks before a change, and Assisted Drive executes these locally parsed requests directly. Other proposed changes still require review. Each step checks its own result before reporting success.
+A bounded parser recognizes explicit app launches, switching, scrolling, Chrome searches and opening a blank Notepad document to type. Guide provides visual guidance, Review asks before a change, and Assisted Drive executes these locally parsed requests directly. The model-based executor applies the policy below. Each step checks its own result before reporting success.
 
 A push-to-talk submission waits for both a finalized transcript and key release. The transcript stays visible, and the turn can be consumed only once. Local Stop and the emergency hotkey cancel pending work. Speech names remain as recognized so an ambiguous app or control can be resolved against current desktop context.
 
@@ -29,7 +29,7 @@ The app-server thread ID is saved through atomic replacement. A missing rollout 
 
 The executor can discover and rank desktop windows, observe a window without activating it, or activate a validated window identity. UI Automation supplies the compact initial control context. A screenshot is captured on demand when accessible labels are insufficient or a request concerns visual content. Independent capture and accessibility inspection can run concurrently. Exact JPEG hashes deduplicate captures within a turn. A recent UI Automation highlight can ground a follow-up after control identity is resolved again.
 
-The procedure bounds the number of proposal steps and records a dispatch ledger so the same mutation against the same control is not sent twice within a request. Guide never mutates windows. Assisted Drive permits a model to propose routine opens, scoped scrolling and explicitly requested activation of a named window. Other actions, including clicks, typing, drag and tabs or searches proposed by the model, require review. Desktop actions verify a relevant observed state change where Windows exposes one. Uncertain outcomes end the task.
+The procedure bounds the number of proposal steps and records a dispatch ledger so the same mutation against the same control is not sent twice within a request. Guide never mutates windows. Assisted Drive permits a model to propose routine opens, scoped scrolling and explicitly requested activation of a named window. Other actions, including clicks, typing, shortcuts, drag and model-proposed tabs or searches, require review. Desktop actions verify a relevant observed state change where Windows exposes one. Uncertain outcomes end the task.
 
 ## Diagnostic journal
 
