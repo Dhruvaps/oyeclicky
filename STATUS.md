@@ -1,5 +1,15 @@
 # OyeClicky status
 
+## Reliability and desktop companion build
+
+The unsigned Windows x64 artifact at `da7e7a8` passed Windows compilation, launch and exit, 51 regression checks, real app-server missing-thread recovery, sign-in handoff, both capture backends, one minute of repeated preview capture, independent UI Automation highlighting, and local speech and cancellation tests. SHA-256 `de70573cd9075fe996f324b9db4cf1c7326c5707207ae890ee75ef56fcecc4dd`. [Download](https://github.com/Dhruvaps/oyeclicky/actions/runs/49737734098/artifacts/16970443274) · [Windows CI](https://github.com/Dhruvaps/oyeclicky/actions/runs/49737734098)
+
+The same build passed isolated Chrome and desktop integration. Windows verified Explorer launch, Notepad readback, detection of an unavailable window, activation of a discovered Chrome window, the Close control, shortcut focus changes, editable field contents, an accessible result without a title change, double-click, a custom-control drag and cancellation while the mouse button was held. It also verified scrolling, a new Chrome tab and Google results. The hosted image lacks the Windows Calculator package. Native HTML drag-and-drop did not verify an outcome in its initial fixture and remains a separate gap. [Desktop integration](https://github.com/Dhruvaps/oyeclicky/actions/runs/49737733027)
+
+The compact panel includes an expandable conversation view, collapsible advanced diagnostics, a recording waveform and locally saved system, light and dark theme choices. Assisted Drive checks selected model-proposed opens, named-window switches and scrolling against the user request. Clicks, typing, drag and arbitrary shortcuts require review. Screen observations begin with accessibility when useful, and capture an image when the named control has no matching label or the model requests visual context.
+
+Retest modern Notepad tabs, ChatGPT Share, spoken Stop, and resumed chats on the laptop. Connected Codex testing from this cloud host is blocked by HTTP 403. Calculator arithmetic, broader visual-only interaction, opt-in hands-free mode, system tray, installer and update infrastructure, true presented FPS, Indian English WER, and a long-duration laptop soak remain open. The paced ASR harness and the hosted soak are documented. The separate soak ran for 61.6 seconds and previewed 27 frames, with working set ending at 154.2 MiB after a 160.2 MiB peak. [Benchmarks](BENCHMARK_RESULTS.md) · [Windows instructions](WINDOWS.md)
+
 ## Laptop acceptance at 3aff7d0
 
 The user confirmed File Explorer launch, Calculator launch, a Chrome search in a new tab, AI highlighting of Chrome's Close button, and a live answer about the actual screen. The live answer described the ChatGPT conversation, checklist, Calculator position and value, and current OyeClicky mode. The same laptop run failed to enter Notepad text. ChatGPT Share highlighting and spoken Stop during an active task still need retesting. Starting a new chat temporarily cleared a missing-rollout error.
