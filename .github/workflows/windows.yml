@@ -7,14 +7,25 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
       - name: Verify SDKs, build, test and publish WinUI
         shell: pwsh
-        run: ./scripts/setup-windows.ps1 -CI
-      - uses: actions/upload-artifact@v4
+        run: |
+          try {
+            ./scripts/setup-windows.ps1 -CI | ForEach-Object {
+              Write-Host $_
+              if ($_ -match ' (error|fatal) |checks passed|^Using .NET|^Microsoft.Windows|makepri.exe$') {
+                Write-Host "::notice::$($_.ToString().Replace('%','%25'))"
+              }
+            }
+          } catch {
+            Write-Host "::error::$($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)"
+            throw
+          }
+      - uses: actions/upload-artifact@v6
         with:
           name: OyeClicky-win-x64
           path: artifacts/win-x64/

@@ -12,6 +12,16 @@ public readonly record struct MonitorBounds(int Left, int Top, int Width, int He
                         Top + (int)Math.Round(y * (Height - 1))));
     }
 
+    // Single-pixel axes have only one valid coordinate.
+    public (double X, double Y) Normalize(int screenX, int screenY)
+    {
+        if (Width <= 0 || Height <= 0) throw new InvalidOperationException("Empty monitor");
+        long x = (long)screenX - Left, y = (long)screenY - Top;
+        if (x < 0 || x >= Width) throw new ArgumentOutOfRangeException(nameof(screenX));
+        if (y < 0 || y >= Height) throw new ArgumentOutOfRangeException(nameof(screenY));
+        return (x / (double)Math.Max(1, Width - 1), y / (double)Math.Max(1, Height - 1));
+    }
+
     public static int Pixels(int dips, uint dpi)
     {
         ArgumentOutOfRangeException.ThrowIfZero(dpi);

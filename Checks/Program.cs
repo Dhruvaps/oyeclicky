@@ -2,6 +2,18 @@ using OyeClicky;
 
 var screen = new MonitorBounds(-3440, -200, 3440, 1440);
 var tests = new (string Name, Func<bool> Run)[] {
+    ("round trip", () => {
+        for (int y = -200; y < 1240; y += 17)
+        for (int x = -3440; x < 0; x += 13) {
+            var point = screen.Normalize(x, y);
+            if (screen.Target(point.X, point.Y) != (x, y)) return false;
+        }
+        return true;
+    }),
+    ("single pixel", () => new MonitorBounds(5, 7, 1, 1).Normalize(5, 7) == (0, 0)),
+    ("exclusive right", () => Rejects<ArgumentOutOfRangeException>(() => screen.Normalize(0, 0))),
+    ("exclusive bottom", () => Rejects<ArgumentOutOfRangeException>(() => screen.Normalize(-1, 1240))),
+    ("distant origin", () => Rejects<ArgumentOutOfRangeException>(() => screen.Normalize(int.MaxValue, 0))),
     ("origin", () => screen.Target(0,0) == (-3440,-200)),
     ("inclusive edge", () => screen.Target(1,1) == (-1,1239)),
     ("center", () => screen.Target(.5,.5) == (-1720,520)),
