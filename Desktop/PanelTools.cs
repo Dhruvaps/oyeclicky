@@ -28,6 +28,7 @@ sealed partial class Assistant
     TextBlock speech = null!;
     TextBlock info = null!;
     Image preview = null!;
+    SoftwareBitmapSource? previewBitmap;
     Expander advanced = null!;
     CancellationTokenSource? capture;
     partial void Talk(bool down);
@@ -50,10 +51,10 @@ sealed partial class Assistant
     {
         using var converted = Windows.Graphics.Imaging.SoftwareBitmap.Convert(bitmap,
             Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
-        var image = new SoftwareBitmapSource();
+        var image = previewBitmap ??= new SoftwareBitmapSource();
         await image.SetBitmapAsync(converted);
         token.ThrowIfCancellationRequested();
-        preview.Source = image;
+        if(preview.Source!=image) preview.Source=image;
     }
 
     async Task Preview(Button button, bool excluded)
@@ -107,7 +108,7 @@ sealed partial class Assistant
         var release = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(20) };
         void Stop() {
             held=false; release.Stop(); DisableHandsFree(); capture?.Cancel(); CancelAgent(); HaltAudio();
-            toggle.IsOn=false; preview.Source=null; info.Text="Stopped"; speech.Text="";
+            toggle.IsOn=false; preview.Source=null; previewBitmap=null; info.Text="Stopped"; speech.Text="";
         }
         var tray=new TrayIntegration(hwnd,()=>{window.AppWindow.Show(); window.Activate();},window.Close);
         var hide=new Button{Content="Hide to system tray"};
@@ -186,6 +187,7 @@ sealed partial class Assistant
             HaltAudio();
             process.Dispose();
             tray.Dispose();
+            previewBitmap=null;
             UnregisterHotKey(hwnd,1);
             UnregisterHotKey(hwnd,2);
             RemoveWindowSubclass(hwnd,hook,1);

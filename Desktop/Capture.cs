@@ -59,11 +59,15 @@ internal static class Capture
                 DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, item.Size);
             using var session = pool.CreateCaptureSession(item);
             var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            pool.FrameArrived += (_,_) => signal.TrySetResult();
-            session.StartCapture();
-            await signal.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
-            using var frame = pool.TryGetNextFrame() ?? throw new InvalidOperationException("No frame");
-            return (await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface, BitmapAlphaMode.Ignore), "WGC");
+            void Arrived(Direct3D11CaptureFramePool _,object __) => signal.TrySetResult();
+            pool.FrameArrived += Arrived;
+            try {
+                session.StartCapture();
+                await signal.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+                using var frame = pool.TryGetNextFrame() ?? throw new InvalidOperationException("No frame");
+                using var surface = frame.Surface;
+                return (await SoftwareBitmap.CreateCopyFromSurfaceAsync(surface, BitmapAlphaMode.Ignore), "WGC");
+            } finally { pool.FrameArrived -= Arrived; }
         } catch (Exception ex) when (ex is not (OperationCanceledException or UnauthorizedAccessException)
                                      && ex.HResult != unchecked((int)0x80070005)) {
             token.ThrowIfCancellationRequested();

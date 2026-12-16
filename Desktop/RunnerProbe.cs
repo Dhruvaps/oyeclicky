@@ -87,6 +87,7 @@ sealed partial class Assistant
                 int seconds=int.TryParse(Environment.GetEnvironmentVariable("OYE_SOAK_SECONDS"),out int duration)
                     ?Math.Clamp(duration,30,300):60;
                 int frames=0;
+                var handleSamples=new List<int>();
                 using var soakLimit=new CancellationTokenSource(TimeSpan.FromSeconds(seconds+20));
                 while(soak.Elapsed<TimeSpan.FromSeconds(seconds)) {
                     using var bitmap=frames%2==0
@@ -96,10 +97,22 @@ sealed partial class Assistant
                     frames++;
                     proc.Refresh();
                     highest=Math.Max(highest,proc.WorkingSet64);
+                    if(soak.Elapsed.TotalSeconds>=seconds*(handleSamples.Count+1)/4.0) handleSamples.Add(proc.HandleCount);
                     await Task.Delay(1800,soakLimit.Token);
                 }
                 proc.Refresh();
                 Log($"Capture soak {soak.Elapsed.TotalSeconds:F1}s {frames} frames, working set start {initial/1048576.0:F1} MiB peak {highest/1048576.0:F1} MiB final {proc.WorkingSet64/1048576.0:F1} MiB, private {initialPrivate/1048576.0:F1}→{proc.PrivateMemorySize64/1048576.0:F1} MiB, handles {initialHandles}→{proc.HandleCount}");
+                Log($"Capture soak handles at quarters {string.Join(", ",handleSamples)}");
+                preview.Source=null;
+                previewBitmap=null;
+                await Task.Run(()=>{
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+                });
+                await Task.Delay(1000);
+                proc.Refresh();
+                Log($"Capture soak after cleanup {proc.HandleCount} handles and {proc.PrivateMemorySize64/1048576.0:F1} MiB private");
             }
         } catch (Exception ex) { Log($"probe unavailable {ex.GetType().Name} {ex.HResult:X8}"); }
         finally { panel!.Close(); }
