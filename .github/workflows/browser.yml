@@ -25,9 +25,13 @@ jobs:
           if ($LASTEXITCODE) { throw 'Browser integration failed' }
       - name: Verify Explorer, Calculator and Notepad
         if: "!cancelled()"
+        timeout-minutes: 2
         shell: pwsh
         run: |
-          $hasCalculator = $null -ne (Get-AppxPackage -Name Microsoft.WindowsCalculator)
+          $apps = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications'
+          $registeredCalculator = Get-ChildItem -LiteralPath $apps -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSChildName -like 'Microsoft.WindowsCalculator_*' } | Select-Object -First 1
+          $hasCalculator = $null -ne $registeredCalculator
           dotnet run --project Checks -c Release --no-restore -- --desktop "$hasCalculator" 2>&1 |
             ForEach-Object { Write-Host "::notice::$_" }
           if ($LASTEXITCODE) { throw 'Desktop routines failed' }
