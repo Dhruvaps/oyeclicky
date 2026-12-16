@@ -14,7 +14,7 @@ sealed partial class Assistant
     }
 
     // A dedicated run on an ephemeral hosted runner. Never persist screen content.
-    async void Probe(ToggleSwitch toggle, bool excluded)
+    async void Probe(ToggleSwitch toggle, bool excluded, bool stopKey, bool talkKey)
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" ||
             !Environment.GetCommandLineArgs().Contains("--runner-probe")) return;
@@ -22,6 +22,7 @@ sealed partial class Assistant
         void Log(string text) => File.AppendAllText(file,text+Environment.NewLine);
         try {
             await Task.Delay(1500);
+            Log($"Registered stop={stopKey}, talk={talkKey}, foreground resolved={GetForegroundWindow()!=0}");
             using var proc=Process.GetCurrentProcess();
             var cpu=proc.TotalProcessorTime;
             var clock=Stopwatch.StartNew();
@@ -40,10 +41,15 @@ sealed partial class Assistant
             var result=await Task.Run(()=>Capture.Snapshot(display,deadline.Token));
             using var frame=result.Frame;
             Log($"{result.Backend} {frame.PixelWidth}x{frame.PixelHeight} acquisition {clock.ElapsedMilliseconds} ms");
+            await DisplayFrame(frame,deadline.Token);
+            await Task.Delay(250);
+            Log($"Preview assigned={preview.Source!=null}, layout {preview.ActualWidth:F0}x{preview.ActualHeight:F0}");
             if (result.Backend=="WGC") {
                 clock.Restart();
                 using var fallback=await Task.Run(()=>Capture.Duplicate(display,deadline.Token));
                 Log($"DXGI {fallback.PixelWidth}x{fallback.PixelHeight} acquisition {clock.ElapsedMilliseconds} ms");
+                await DisplayFrame(fallback,deadline.Token);
+                Log("DXGI preview assigned");
             }
         } catch (Exception ex) { Log($"probe unavailable {ex.GetType().Name} {ex.HResult:X8}"); }
         finally { panel!.Close(); }

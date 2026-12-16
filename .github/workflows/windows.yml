@@ -25,11 +25,6 @@ jobs:
             Write-Host "::error::$($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)"
             throw
           }
-      - uses: actions/upload-artifact@v6
-        with:
-          name: OyeClicky-win-x64
-          path: artifacts/win-x64/
-          if-no-files-found: error
       - name: Measure hosted runner only
         shell: pwsh
         run: ./scripts/runner-probe.ps1
@@ -46,3 +41,8 @@ jobs:
             Write-Host "::error::$($_.Exception.Message)"
             throw
           }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: OyeClicky-win-x64
+          path: artifacts/win-x64/
+          if-no-files-found: error

@@ -7,7 +7,10 @@ if (!$app.WaitForExit(45000)) {
 }
 Write-Host "::notice::Runner exit $($app.ExitCode)"
 if (Test-Path "$dir/probe.txt") {
-    Get-Content "$dir/probe.txt" | ForEach-Object { Write-Host "::notice::$_" }
+    $lines = Get-Content "$dir/probe.txt"
+    $lines | Where-Object { $_ -notmatch '^(resources|panel|marker|tools|activation|activated)$' } |
+        ForEach-Object { Write-Host "::notice::$_" }
+    if (!($lines -match '^Preview assigned=True')) { throw 'No preview verified' }
     Remove-Item "$dir/probe.txt"
 } else { throw 'No interactive runner measurements available' }
 if ($app.ExitCode) { throw 'Runner launch failed' }

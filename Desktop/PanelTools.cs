@@ -45,6 +45,16 @@ sealed partial class Assistant
         } catch (Exception) { return $"PID {pid} • {title}"; }
     }
 
+    async Task DisplayFrame(Windows.Graphics.Imaging.SoftwareBitmap bitmap, CancellationToken token)
+    {
+        using var converted = Windows.Graphics.Imaging.SoftwareBitmap.Convert(bitmap,
+            Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+        var image = new SoftwareBitmapSource();
+        await image.SetBitmapAsync(converted);
+        token.ThrowIfCancellationRequested();
+        preview.Source = image;
+    }
+
     async Task Preview(Button button, bool excluded)
     {
         if (!excluded) { info.Text = "Overlay exclusion unavailable. Capture disabled."; return; }
@@ -64,12 +74,7 @@ sealed partial class Assistant
             using var bitmap = result.Frame;
             watch.Stop();
             source.Token.ThrowIfCancellationRequested();
-            using var converted = Windows.Graphics.Imaging.SoftwareBitmap.Convert(bitmap,
-                Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
-            var image = new SoftwareBitmapSource();
-            await image.SetBitmapAsync(converted);
-            source.Token.ThrowIfCancellationRequested();
-            preview.Source = image;
+            await DisplayFrame(bitmap,source.Token);
             info.Text = $"{result.Backend} • {bitmap.PixelWidth}×{bitmap.PixelHeight} • {watch.ElapsedMilliseconds} ms\n{app}";
         } catch (Exception ex) {
             if (!source.IsCancellationRequested) info.Text = $"Capture failed: {ex.Message}";
@@ -151,7 +156,7 @@ sealed partial class Assistant
             updates=0; prior=now;
         };
         sampler.Start();
-        Probe(toggle,excluded);
+        Probe(toggle,excluded,ready,key!=0);
         window.Closed += (_,_) => {
             closed=true; sampler.Stop(); Stop(); process.Dispose();
             UnregisterHotKey(hwnd,1); UnregisterHotKey(hwnd,2); RemoveWindowSubclass(hwnd,hook,1);

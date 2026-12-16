@@ -45,13 +45,13 @@ sealed partial class Assistant
     {
         if (!down) { releaseMic?.Cancel(); return; }
         var release = new CancellationTokenSource();
-        RunAudio((source, report)=>Record(release.Token,source.Token,report));
-        releaseMic=release;
+        RunAudio((source, report)=>Record(release.Token,source.Token,report),release);
     }
 
-    async void RunAudio(Func<CancellationTokenSource,Action<string>,Task<string?>> operation)
+    async void RunAudio(Func<CancellationTokenSource,Action<string>,Task<string?>> operation, CancellationTokenSource? release=null)
     {
         HaltAudio();
+        releaseMic=release;
         var queue=speech.DispatcherQueue;
         using var source=new CancellationTokenSource(TimeSpan.FromSeconds(90));
         turn=source;
@@ -72,7 +72,10 @@ sealed partial class Assistant
             if (!closed && turn==source) speech.Text="Audio stopped";
         } catch (Exception ex) {
             if (!closed && turn==source && !source.IsCancellationRequested) speech.Text=ex.Message;
-        } finally { if (turn==source) { turn=null; releaseMic?.Dispose(); releaseMic=null; } }
+        } finally {
+            if (turn==source) { turn=null; releaseMic=null; }
+            release?.Dispose();
+        }
     }
 
     async Task<string?> Record(CancellationToken released, CancellationToken token, Action<string> report)
