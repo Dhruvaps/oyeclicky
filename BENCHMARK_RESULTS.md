@@ -14,3 +14,8 @@ Use the specified Ryzen 6800H, 16 GB, RTX 3050 Ti 4 GB host at 3440×1440. Recor
 [Run 49702856157](https://github.com/Dhruvaps/oyeclicky/actions/runs/49702856157), commit cc5079b. One hosted windows-2025 run without loaded speech models. After 1.5 seconds of warmup the five-second sample used 0.16% CPU normalized by logical processor count. Final process working set was 110.9 MiB. The ring loop completed 18.3 position updates per second over three seconds. The first 1024×768 WGC frame took 204 ms including initialization and CPU copy, excluding presentation. Position updates are not compositor FPS. These measurements do not establish any laptop, sustained workload or comparison targets.
 
 [Run 49703278188](https://github.com/Dhruvaps/oyeclicky/actions/runs/49703278188), commit 4d4cad9. Same hosted runner protocol. Idle CPU averaged 0.08% over 5.01 s, working set ended at 111.1 MiB, and the ring loop ran at 21.0 updates/s. WGC acquired the first 1024×768 frame in 249 ms. The preview control reported a 253×190 layout. A direct DXGI duplication call then acquired a 1024×768 frame in 44 ms and assigned it to the preview. These single samples were taken sequentially and cannot establish relative backend performance.
+
+
+## Desktop command checkpoint
+
+The hosted Windows run at 3aff7d0 sampled 0.23% average CPU over 5.00 seconds, 130.2 MiB working set, and 24.0 ring updates per second. The first 1024×768 frame took 208 ms with WGC and 39 ms with DXGI in successive samples. These are measurements from the hosted runner. Laptop input latency, physical ultrawide performance and presented frame rate remain unmeasured. [Windows run](https://github.com/Dhruvaps/oyeclicky/actions/runs/49732819423)

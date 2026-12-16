@@ -1,6 +1,18 @@
 # OyeClicky status
 
-## Current companion test build
+## Desktop commands and independent guidance
+
+The unsigned Windows x64 checkpoint at `3aff7d0` passed Windows CI. It includes one-shot push-to-talk submission on key release, Enter for typed commands, an independent AI highlight, and Guide, Review and Assisted Drive. Automatic execution is limited to explicit, locally parsed routines. Model-proposed desktop mutations still require review. [Download the ZIP](https://github.com/Dhruvaps/oyeclicky/actions/runs/49732819423/artifacts/16967889469) · [Windows CI](https://github.com/Dhruvaps/oyeclicky/actions/runs/49732819423)
+
+Windows verified 44 regression checks, official Codex sign-in handoff, the local speech round trip and spoken Stop, native capture and preview, placement and removal of a highlight on a real UI Automation control with cursor tracking off, and clean process exit. The artifact SHA-256 is `d97609c21e015f8857d838c8ba14d4f2e8b18dcdf915f2db4f2b7802193da0f7`.
+
+The companion code at `3aff7d0` also passed the hosted desktop integration suite. The runner opened Explorer, resolved and activated the test Chrome window, resolved the real Close control, verified UI Automation edit, click and scroll outcomes, opened a blank Chrome tab and verified Google results for “cars.” Cancelling before submission left the new tab unchanged. Notepad accepted “Hello Dhruva.” in a blank document and the app read the result back. The hosted image lacked the Windows Calculator AppX package, so Calculator launch requires the laptop. The follow-up suite also verified the local scroll command and the unavailable-window recovery path. [Desktop integration](https://github.com/Dhruvaps/oyeclicky/actions/runs/49732966113)
+
+The cloud proxy still returns HTTP 403 for live Codex requests. Screen Q&A, live model selection of the Share and Close buttons, conversation follow-ups and connected speech latency need a signed-in Windows session. Physical microphone and hotkey behavior, interruption during an active task and mixed-DPI placement need retesting on the laptop. Screenshot coordinates and app-name parsing were tested separately. ASR weights are unchanged. The planner can use UI labels to resolve ambiguous spoken terms and the transcript remains available for editing.
+
+The current checkpoint supports a bounded set of routine desktop operations. Arbitrary-app automation, double-click and drag verification, optional hands-free mode, tray, personality and voice options, installer and updates remain open.
+
+## Previous companion test build
 
 [Windows run 49709241991](https://github.com/Dhruvaps/oyeclicky/actions/runs/49709241991) passed at 9655a37. [Download unsigned x64 ZIP](https://github.com/Dhruvaps/oyeclicky/actions/runs/49709241991/artifacts/16958393310) (310,024,889 bytes). SHA-256 `438835171c49edbc0e0d1588bce561cd83ed5ec0806650be00cd49f5c9b3d0b2`. See [Windows instructions](WINDOWS.md).
 
