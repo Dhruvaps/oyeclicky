@@ -136,7 +136,10 @@ sealed partial class Assistant
             Log("Independent UIA highlight verified with cursor tracking off");
             try { await VerifyDrawing(hwnd,Log); }
             catch(Exception ex) { Log("Visual scene failure "+ex.Message); throw; }
-            Log(ClipboardPaste.Probe(hwnd));
+            string clipboard=ClipboardPaste.Probe(hwnd);
+            Log(clipboard);
+            if(clipboard.StartsWith("Clipboard probe failed",StringComparison.Ordinal))
+                throw new InvalidOperationException(clipboard);
             using var proc=Process.GetCurrentProcess();
             var cpu=proc.TotalProcessorTime;
             var clock=Stopwatch.StartNew();

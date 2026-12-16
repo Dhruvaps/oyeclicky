@@ -590,7 +590,7 @@ internal sealed class VisualOverlay : IDisposable
         if(animation==null) {
             animation=window!.DispatcherQueue.CreateTimer();
             animation.Interval=TimeSpan.FromMilliseconds(1000d/60);
-            animation.Tick+=(_,_)=>Frame();
+            animation.Tick+=(_,_)=>{ if(!presenting) Frame(); };
         }
         if(!animation.IsRunning) animation.Start();
     }

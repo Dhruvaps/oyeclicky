@@ -56,8 +56,17 @@ The user reported 17 of 18 prior-candidate laptop acceptance passes. Calculator 
 
 The context fixture measures a 75.5% reduction in serialized bytes. Cloud token usage depends on the model, cache, session history and screenshot selection. A matched live before/after token and first-response benchmark still needs an authenticated session. Physical microphone timing, Indian English accuracy, real Calculator startup, mixed-DPI accuracy and presented frame rate require the laptop. [Reproduction instructions](WINDOWS.md)
 
-The hosted Windows browser integration verified the native dispatch and readback fixture using the same expression. Native UI Automation clicks took 2,247.3 ms across seven verified steps. The batched path took 199.2 ms total, including 93.5 ms readiness, 0.3 ms dispatch and 102.9 ms readback. This measures a ready Chrome fixture with a verified Calculator-like display. The hosted image has no Microsoft Calculator AppX package.
+The final Windows browser integration verified 8820 in the native dispatch and readback fixture. Seven verified UI Automation clicks took 1,922.3 ms. The batched path took 161.2 ms, including 77.7 ms readiness, 0.2 ms dispatch and 81.4 ms verification. It measures a ready Chrome fixture with a Calculator-like display. Microsoft Calculator is absent from the hosted image.
 
-For 500 Unicode code units in the same Chrome window, native dispatch took 34.8 ms with one call per character and 6.9 ms with one batch. Browser input processing took 321.9 ms and 351.4 ms in those single samples. UI Automation verification after dispatch took 335.3 ms and 358.5 ms. The batched dispatch was faster while the full Chrome input path remained above 200 ms. A separate short Notepad command took 508.5 ms to prepare the blank editor, 1.1 ms to dispatch and 63.1 ms to verify. These samples exclude physical hardware and are too small to establish p95. [Windows browser and desktop CI](https://github.com/Dhruvaps/oyeclicky/actions/runs/49874003115)
+| 500 Unicode code units | Per-character calls | One native batch |
+|---|---:|---:|
+| Native input dispatch | 35.7 ms | 5.3 ms |
+| Browser processing from first to last DOM input event | 289.4 ms | 327.9 ms |
+| Verification after dispatch | 300.9 ms | 334.1 ms |
+
+The batched dispatch was faster and the full Chrome input path remained above 200 ms. A separate short Notepad command took 333.0 ms to prepare a blank editor, 1.0 ms to dispatch and 91.9 ms to verify. These are individual hosted samples. [Windows browser and desktop CI](https://github.com/Dhruvaps/oyeclicky/actions/runs/49876532582)
 
 The paced speech benchmark reran the real local voice models and recognized all ten words in two generated English references. The first partial for the longer phrase arrived at 1,465 ms and the final at 3,398 ms from feed start. Stop finalized at 1,392 ms. The fixture had zero edits. Its generated English audio gives no measured Indian English word error rate or live microphone latency.
+
+
+An authenticated synthetic Codex request could not complete in this cloud because the inference proxy returned HTTP CONNECT 403. No live token reduction or first-response latency is available for this candidate. The matching model-response benchmark requires the signed-in Windows laptop.

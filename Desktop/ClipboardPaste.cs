@@ -8,20 +8,45 @@ internal sealed class ClipboardPaste : IDisposable
     const int MaxSnapshot=1024*1024;
     readonly nint owner;
     readonly (uint Format,nint Data)[] saved;
-    uint sequence;
+    readonly uint markerFormat;
+    readonly byte[] marker;
     bool active;
-    ClipboardPaste(nint owner,(uint,nint)[] saved) => (this.owner,this.saved)=(owner,saved);
-    public bool StillCurrent=>active && GetClipboardSequenceNumber()==sequence;
+    ClipboardPaste(nint owner,(uint,nint)[] saved,uint markerFormat,byte[] marker) =>
+        (this.owner,this.saved,this.markerFormat,this.marker)=(owner,saved,markerFormat,marker);
+
+    public bool StillCurrent
+    {
+        get {
+            if(!active || GetClipboardOwner()!=owner || !OpenClipboard(owner)) return false;
+            try { return OwnsStagedContent(); }
+            finally { CloseClipboard(); }
+        }
+    }
+
+    bool OwnsStagedContent()
+    {
+        if(GetClipboardOwner()!=owner) return false;
+        nint data=GetClipboardData(markerFormat);
+        if(data==0 || GlobalSize(data)<(nuint)marker.Length) return false;
+        nint pointer=GlobalLock(data);
+        if(pointer==0) return false;
+        try {
+            for(int index=0;index<marker.Length;index++)
+                if(Marshal.ReadByte(pointer,index)!=marker[index]) return false;
+            return true;
+        } finally { GlobalUnlock(data); }
+    }
 
     public static ClipboardPaste? TrySet(nint owner,string text)
     {
         if(owner==0 || !OpenClipboard(owner)) return null;
         var saved=new List<(uint Format,nint Data)>();
-        nint content=0,exclude=0;
+        nint content=0,exclude=0,markerData=0;
         ClipboardPaste? lease=null;
         try {
             uint privacy=RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing");
-            if(privacy==0) return null;
+            uint markerFormat=RegisterClipboardFormatW("OyeClicky.TemporaryPaste");
+            if(privacy==0 || markerFormat==0) return null;
             int total=0;
             for(uint format=EnumClipboardFormats(0);format!=0;format=EnumClipboardFormats(format)) {
                 if(format is not (1 or 7 or Unicode or 16) && format!=privacy) return null;
@@ -41,13 +66,16 @@ internal sealed class ClipboardPaste : IDisposable
             if(Marshal.GetLastPInvokeError()!=0) return null;
             content=Allocate(Encoding.Unicode.GetBytes(text+"\0"));
             exclude=Allocate([1,0,0,0]);
-            if(content==0 || exclude==0 || !EmptyClipboard()) return null;
-            lease=new(owner,saved.ToArray()){active=true,sequence=GetClipboardSequenceNumber()};
+            byte[] marker=Guid.NewGuid().ToByteArray();
+            markerData=Allocate(marker);
+            if(content==0 || exclude==0 || markerData==0 || !EmptyClipboard()) return null;
+            lease=new(owner,saved.ToArray(),markerFormat,marker){active=true};
+            if(SetClipboardData(markerFormat,markerData)==0) throw new IOException("Could not mark the temporary clipboard content.");
+            markerData=0;
             if(SetClipboardData(privacy,exclude)==0) throw new IOException("Could not set clipboard privacy for temporary paste.");
             exclude=0;
             if(SetClipboardData(Unicode,content)==0) throw new IOException("Could not stage verified text for paste.");
             content=0;
-            lease.sequence=GetClipboardSequenceNumber();
             return lease;
         } catch {
             if(lease!=null) {
@@ -59,6 +87,7 @@ internal sealed class ClipboardPaste : IDisposable
             CloseClipboard();
             if(content!=0) GlobalFree(content);
             if(exclude!=0) GlobalFree(exclude);
+            if(markerData!=0) GlobalFree(markerData);
             if(lease==null)
                 foreach(var (_,data) in saved) GlobalFree(data);
         }
@@ -68,15 +97,16 @@ internal sealed class ClipboardPaste : IDisposable
     {
         if(!active) return;
         try {
-            for(int attempt=0;attempt<12 && StillCurrent;attempt++) {
+            for(int attempt=0;attempt<12 && GetClipboardOwner()==owner;attempt++) {
                 if(OpenClipboard(owner)) {
-                    try { if(StillCurrent) RestoreOpen(); }
+                    try { if(OwnsStagedContent()) RestoreOpen(); }
                     finally { CloseClipboard(); }
                     return;
                 }
                 Thread.Sleep(15);
             }
-            if(StillCurrent) throw new IOException("The text was staged, but Windows kept the clipboard busy during restoration.");
+            if(GetClipboardOwner()==owner)
+                throw new IOException("The text was staged, but Windows kept the clipboard busy during restoration.");
         } finally { Release(); }
     }
 
@@ -145,7 +175,7 @@ internal sealed class ClipboardPaste : IDisposable
     [DllImport("user32",SetLastError=true)] static extern uint EnumClipboardFormats(uint format);
     [DllImport("user32")] static extern nint GetClipboardData(uint format);
     [DllImport("user32")] static extern nint SetClipboardData(uint format,nint data);
-    [DllImport("user32")] static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32")] static extern nint GetClipboardOwner();
     [DllImport("user32",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern uint RegisterClipboardFormatW(string format);
     [DllImport("kernel32")] static extern nint GlobalAlloc(uint flags,nuint size);
     [DllImport("kernel32")] static extern nint GlobalLock(nint memory);
