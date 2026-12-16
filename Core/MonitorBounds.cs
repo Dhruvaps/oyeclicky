@@ -12,6 +12,9 @@ public readonly record struct MonitorBounds(int Left, int Top, int Width, int He
                         Top + (int)Math.Round(y * (Height - 1))));
     }
 
+    public bool Contains(int x,int y) =>
+        (long)x-Left>=0 && (long)x-Left<Width && (long)y-Top>=0 && (long)y-Top<Height;
+
     // Single-pixel axes have only one valid coordinate.
     public (double X, double Y) Normalize(int screenX, int screenY)
     {

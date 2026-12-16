@@ -186,6 +186,12 @@ sealed partial class Assistant
         using var stream=new InMemoryRandomAccessStream();
         var encoder=await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId,stream);
         encoder.SetSoftwareBitmap(frame);
+        if (Math.Max(frame.PixelWidth,frame.PixelHeight)>2560) {
+            double scale=2560.0/Math.Max(frame.PixelWidth,frame.PixelHeight);
+            encoder.BitmapTransform.ScaledWidth=(uint)Math.Max(1,Math.Round(frame.PixelWidth*scale));
+            encoder.BitmapTransform.ScaledHeight=(uint)Math.Max(1,Math.Round(frame.PixelHeight*scale));
+            encoder.BitmapTransform.InterpolationMode=BitmapInterpolationMode.Fant;
+        }
         await encoder.FlushAsync();
         if(stream.Size>12*1024*1024) throw new IOException("Image too large to share");
         using var reader=new DataReader(stream.GetInputStreamAt(0));
@@ -246,8 +252,9 @@ sealed partial class Assistant
             if(routine!=null && Mode!=DesktopMode.Guide) {
                 await Approve(routine.Description,token,routine);
                 aiStatus.Text="Executing and verifying the requested action…";
-                response.Text=await Task.Run(()=>WindowsTools.RunRoutine(routine,target,token),token);
+                var result=await Task.Run(()=>WindowsTools.RunRoutine(routine,target,token),token);
                 token.ThrowIfCancellationRequested();
+                response.Text=result;
                 aiStatus.Text="Verified on this PC";
                 if(aloud) { queue.Writer.TryWrite(response.Text); queue.Writer.TryComplete(); await playback; }
                 return;
@@ -286,7 +293,8 @@ sealed partial class Assistant
                 var prompt=JsonSerializer.Serialize(new {
                     userRequest=request,step,observation,screenPermission=share.IsOn,desktopMode=Mode.ToString(),
                     screen=screen?.Bounds,
-                    window=view?.Description,controls=view?.Controls.Select(c=>c.Describe())
+                    window=view?.Description,
+                    controls=view?.Controls.Where(c=>screen==null || screen.Bounds.Contains(c.X,c.Y)).Select(c=>c.Describe())
                 });
                 aiStatus.Text=$"Codex • step {step}"+(screen!=null?" • screen shared":"");
                 var proposal=await client.Ask(thread,prompt,image,phrase=>{
@@ -307,12 +315,24 @@ sealed partial class Assistant
                 ControlRef? item=null;
                 if(proposal.Action is "point" or "type" or "click" or "scroll") {
                     if(view==null) throw new InvalidOperationException("No current control list. Enable screen sharing and retry.");
-                    item=view.Find(proposal.Target);
+                    try { item=view.Find(proposal.Target); }
+                    catch(InvalidOperationException) when (proposal.Action=="point" && share.IsOn) {
+                        observation="The control ID expired. Use the refreshed inspection.";
+                        inspect=true;
+                        continue;
+                    }
                 }
                 if(proposal.Action is "point" or "pointVisual") {
                     int x,y;
                     if (item!=null) {
-                        await Task.Run(()=>WindowsTools.Validate(view!,item,token),token);
+                        try {
+                            await Task.Run(()=>WindowsTools.Validate(view!,item,token),token)
+                                .WaitAsync(TimeSpan.FromSeconds(8),token);
+                        } catch (InvalidOperationException) when (share.IsOn) {
+                            observation="The suggested control moved or disappeared. Use the refreshed inspection.";
+                            inspect=true;
+                            continue;
+                        }
                         (x,y)=(item.X,item.Y);
                     } else {
                         if (screen==null || Stopwatch.GetElapsedTime(screen.CapturedAt)>TimeSpan.FromSeconds(30) ||

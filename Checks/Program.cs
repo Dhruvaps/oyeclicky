@@ -133,4 +133,4 @@ if(args is ["--protocol",var binary,var folder]) {
     Console.WriteLine("Codex sign-in handoff and protocol checks passed");
 }
 if(args is ["--browser", ..]) await BrowserCheck.Run(args.ElementAtOrDefault(1));
-if(args is ["--desktop"]) await DesktopCheck.Run();
+if(args is ["--desktop",var calculator]) await DesktopCheck.Run(bool.Parse(calculator));

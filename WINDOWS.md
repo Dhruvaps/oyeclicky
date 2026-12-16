@@ -48,14 +48,15 @@ For a local model regression from the repository after setup run `dotnet run --p
 
 Extract all files including the codex subfolder. Reuse the existing local models if already installed. Click **Sign in with ChatGPT** and complete the official browser flow. Codex uses your account's access and usage limits. Check plan limits before accepting paid usage. No API key is required for this path.
 
-- Type into the transcript field and press **Ask Codex**. Reopen the app to continue the last saved thread. **New chat** starts a separate thread. Sign out disconnects this profile.
-- Under **AI settings and permissions**, enable **Speak answers** and optionally **Send push-to-talk transcripts to Codex**. Without the second option, use Ask Codex after checking the transcript.
+- Type into the transcript field and press **Enter** or click **Ask Codex**. Reopen the app to continue the last saved thread. **New chat** starts a separate thread. Sign out disconnects this profile.
+- Under **AI settings and permissions**, enable **Speak answers** and optionally **Submit completed push-to-talk commands**. The app waits for both the final transcript and key release, and saves this preference locally. With submission off, check or edit the transcript and press Enter.
 - Enable sharing only for non-sensitive screens. Focus the target window before using push-to-talk. The app remembers the last external window for typed prompts. It sends a full monitor image and visible control labels when relevant. A model may request additional inspections. Keep the target visible and unobstructed.
-- Enabling desktop proposals allows per-action confirmations. Read each dialog before clicking **Allow once**. The app stops when it cannot revalidate a target or observe the outcome. Avoid repeating uncertain operations without checking the screen.
+- Select **Guide** for answers and highlights. **Review** asks permission before changing an app. **Assisted Drive** runs commands such as “Open Windows File Explorer,” “Switch to Chrome,” “Scroll down,” “Search for cars in a new Chrome tab,” and “Open Notepad and type Hello Dhruva” locally. These use the same outcome checks as reviewed actions. Model-proposed changes still require **Allow once**. Desktop mode starts in Guide on every launch.
+- Keep **Highlight cursor** off to test the independent AI highlight. It clears after eight seconds or when you stop the task. For a target behind OyeClicky or another window, move the covering window away before requesting a highlight.
 
 ### Interactive acceptance checklist
 
 1. With a distinctive, non-sensitive window visible, ask “What is currently on my screen?” Check that the spoken answer describes a detail unique to that window.
-2. Ask “Show me where the close button is.” Confirm the ring lands on the correct window control and no click occurs. Turn highlighting off to release it.
-3. With English Chrome installed, enable desktop proposals and ask “Search for cars in a new Chrome tab.” Approve the new tab and Google query separately. Verify a new tab, correct results and unchanged original tabs. Browser language, consent pages, inaccessible controls and network challenges can prevent confirmation.
+2. Ask “Show me where the close button is.” Confirm the ring lands on the correct window control and no click occurs. Move the physical cursor away and check that the ring stays on Close.
+3. With English Chrome installed, choose Assisted Drive and ask “Search for cars in a new Chrome tab.” Verify a new tab, correct results and unchanged original tabs. Browser language, consent pages, inaccessible controls and network challenges can prevent confirmation.
 4. During a long reply hold the push-to-talk shortcut and say “Stop.” Verify playback and further actions stop. Repeat during a pending confirmation and test Ctrl+Alt+Esc without speaking.

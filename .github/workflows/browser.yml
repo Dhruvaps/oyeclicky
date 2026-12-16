@@ -27,6 +27,7 @@ jobs:
         if: "!cancelled()"
         shell: pwsh
         run: |
-          dotnet run --project Checks -c Release --no-restore -- --desktop 2>&1 |
+          $hasCalculator = $null -ne (Get-AppxPackage -Name Microsoft.WindowsCalculator)
+          dotnet run --project Checks -c Release --no-restore -- --desktop "$hasCalculator" 2>&1 |
             ForEach-Object { Write-Host "::notice::$_" }
           if ($LASTEXITCODE) { throw 'Desktop routines failed' }

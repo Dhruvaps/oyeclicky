@@ -169,10 +169,14 @@ internal static class WindowsTools
         token.ThrowIfCancellationRequested();
         using var started=Process.Start(new ProcessStartInfo(exe){UseShellExecute=false});
         nint handle=0;
-        await Wait(()=>{
-            handle=GetForegroundWindow();
-            return IsApp(handle,value);
-        },token);
+        try {
+            await Wait(()=>{
+                handle=GetForegroundWindow();
+                return IsApp(handle,value);
+            },token);
+        } catch(InvalidOperationException ex) {
+            throw new InvalidOperationException($"Could not verify an open {value} window. Check that the application is installed and visible.",ex);
+        }
         return handle;
     }
 
@@ -183,7 +187,7 @@ internal static class WindowsTools
         try {
             using var process=Process.GetProcessById(pid);
             return app.ToLowerInvariant() switch {
-                "calculator"=>process.ProcessName is "CalculatorApp" or "Calculator"
+                "calculator"=>process.ProcessName is "CalculatorApp" or "Calculator" or "calc"
                     || (process.ProcessName=="ApplicationFrameHost" && Name(window)=="Calculator"),
                 "explorer"=>process.ProcessName=="explorer" && WindowClass(window) is "CabinetWClass" or "ExploreWClass",
                 _=>process.ProcessName.Equals(app,StringComparison.OrdinalIgnoreCase)

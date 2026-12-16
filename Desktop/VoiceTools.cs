@@ -12,6 +12,7 @@ sealed partial class Assistant
     CancellationTokenSource? turn;
     CancellationTokenSource? releaseMic;
     VoiceSubmission? voiceSubmission;
+    int inputRevision;
     TextBox readback = null!;
     Listener? listener;
     Speaker? speaker;
@@ -19,6 +20,7 @@ sealed partial class Assistant
     partial void AddVoice(StackPanel stack)
     {
         readback = new() { Header="Local speech • transcript or typed text", MaxLength=1024 };
+        readback.TextChanged+=(_,_)=>inputRevision++;
         var play = new Button { Content="Read aloud" };
         play.Click += (_,_) => {
             if (held || string.IsNullOrWhiteSpace(readback.Text)) return;
@@ -52,12 +54,13 @@ sealed partial class Assistant
             return;
         }
         CancelAgent();
+        int revision=inputRevision;
         var release = new CancellationTokenSource();
         var submission=new VoiceSubmission();
-        RunAudio((source, report)=>Record(release.Token,source.Token,report),release,submission);
+        RunAudio((source, report)=>Record(release.Token,source.Token,report),release,submission,revision);
     }
 
-    async void RunAudio(Func<CancellationTokenSource,Action<string>,Task<string?>> operation, CancellationTokenSource? release=null, VoiceSubmission? submission=null)
+    async void RunAudio(Func<CancellationTokenSource,Action<string>,Task<string?>> operation, CancellationTokenSource? release=null, VoiceSubmission? submission=null,int revision=0)
     {
         HaltAudio();
         releaseMic=release;
@@ -76,6 +79,11 @@ sealed partial class Assistant
                 finally { audioLock.Release(); }
             });
             if (closed || turn!=source || source.IsCancellationRequested) return;
+            if(text!=null && submission!=null && inputRevision!=revision && !Proposal.Stop(text)) {
+                voiceSubmission=null;
+                speech.Text="Dictation discarded because the command field was edited";
+                return;
+            }
             if (text!=null) readback.Text=text;
             speech.Text=text switch { null=>"Playback complete", ""=>"No speech detected", _=>"Transcript ready" };
             if (text!=null && voiceSubmission==submission) {

@@ -2,7 +2,7 @@ using OyeClicky;
 
 static class DesktopCheck
 {
-    public static async Task Run()
+    public static async Task Run(bool calculatorInstalled)
     {
         if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")
             throw new InvalidOperationException("Use the disposable Windows CI runner");
@@ -17,7 +17,8 @@ static class DesktopCheck
         }
 
         await Check("Open Windows File Explorer");
-        await Check("Open Calculator");
+        if (calculatorInstalled) await Check("Open Calculator");
+        else Console.WriteLine("Calculator skipped: Windows Calculator AppX package is absent");
         await Check("Open Notepad and type Hello Dhruva.");
         Console.WriteLine("Desktop routines verified");
     }
