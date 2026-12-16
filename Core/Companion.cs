@@ -5,7 +5,7 @@ namespace OyeClicky;
 
 public sealed record Proposal(string Action,int Target,string Value,string Reply)
 {
-    public static readonly string[] Operations = ["answer","inspect","observe","windows","selectWindow","switchWindow","point","pointVisual","open","switch","wait","click","doubleClick","drag","type","scroll","expand","newTab","search"];
+    public static readonly string[] Operations = ["answer","inspect","observe","windows","selectWindow","switchWindow","point","pointVisual","open","switch","wait","click","doubleClick","drag","type","key","scroll","expand","newTab","search"];
     public static object Schema => new {
         type="object",additionalProperties=false,
         properties=new {
@@ -34,6 +34,18 @@ public sealed record Proposal(string Action,int Target,string Value,string Reply
     public static bool PrefersImage(string text) => Regex.IsMatch(text,
         @"\b(screen|display|monitor|currently|looking at|looks like|image|icon|canvas|layout)\b",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+
+    public static bool NeedsImageForControl(string request,IEnumerable<string> labels)
+    {
+        var hint=Regex.Match(request,
+            @"\b(?:show me|point to|highlight|where is)\s+(?:the\s+)?(?<label>[^.!?]{1,50}?)\s+(?:button|menu|icon|control)\b",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        if (!hint.Success) return false;
+        string label=hint.Groups["label"].Value.Trim();
+        return label.Length>0 && !labels.Any(name=>Regex.IsMatch(name,
+            @"(?<![\p{L}\p{N}])"+Regex.Escape(label)+@"(?![\p{L}\p{N}])",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant));
+    }
 
     public static string SearchUrl(string query) => !string.IsNullOrWhiteSpace(query) ?
         "https://www.google.com/search?q="+Uri.EscapeDataString(query) : throw new ArgumentException("Empty search");
@@ -78,6 +90,9 @@ public sealed record Proposal(string Action,int Target,string Value,string Reply
         For a Close button use its containing UI element and screenshot to disambiguate.
         DoubleClick uses the current control ID and leaves value empty. Drag uses the source control ID
         and the destination control ID as a decimal string in value. Both require an observable result.
+        The key action sends one approved shortcut to the observed window. Use Tab, Shift+Tab,
+        Escape, Enter, Ctrl+F, Alt+Left or Alt+Right as value. Click may specify an expected new
+        accessible label in value. For example, use an expected Calculator display label to verify a result.
         The expand action expands or collapses a menu or control. Set value to expand or collapse.
         If an inspection has no reliable target control, request observe before answering or pointing visually.
         Open or switch accepts chrome, notepad, explorer, or calculator. Wait checks for a title substring.

@@ -359,6 +359,12 @@ sealed partial class Assistant
                         if (screen.Hash!=sentHash) { image=screen.Url; sentHash=screen.Hash; }
                     }
                     view=await inspection;
+                    if(captureTask==null && screen==null &&
+                        Proposal.NeedsImageForControl(request,view.Controls.Select(control=>control.Name))) {
+                        screen=await MonitorImage(target,token);
+                        image=screen.Url;
+                        sentHash=screen.Hash;
+                    }
                     if(previousPointWindow==target && previousPoint is { } priorControl)
                         previousPoint=view.Controls.FirstOrDefault(c=>c.Identity==priorControl.Identity && c.Kind==priorControl.Kind);
                     inspect=false;
@@ -498,6 +504,8 @@ sealed partial class Assistant
                             localChrome=await Task.Run(()=>WindowsTools.Inspect(target,token),token).WaitAsync(TimeSpan.FromSeconds(8),token);
                     }
                 }
+                if(proposal.Action=="key" && view==null && share.IsOn) { inspect=true; continue; }
+                if(proposal.Action=="key" && view==null) throw new InvalidOperationException("Inspect the intended window before sending a shortcut.");
                 if(proposal.Action=="search" && blank==null) throw new InvalidOperationException("No verified new tab");
                 ControlRef? drop=null;
                 if(proposal.Action=="drag") {
@@ -511,6 +519,7 @@ sealed partial class Assistant
                     "type"=>"Replace field text",
                     "drag"=>$"Drag to {drop?.Name}",
                     "doubleClick"=>"Double-click",
+                    "key"=>"Send keyboard shortcut",
                     _=>proposal.Action
                 };
                 var labelWindow=selected?.Label ?? windows.FirstOrDefault(w=>w.Handle==target)?.Label;
@@ -531,6 +540,7 @@ sealed partial class Assistant
                         case "open": return (await WindowsTools.Open(proposal.Value,token),(WindowView?)null);
                         case "switch": return (await WindowsTools.Switch(proposal.Value,token),(WindowView?)null);
                         case "switchWindow": return (await WindowsTools.Activate(selected!,token),(WindowView?)null);
+                        case "key": await WindowsTools.Shortcut(view!,proposal.Value,token); break;
                         case "doubleClick":
                         case "drag": await WindowsTools.PointerAction(view!,item!,drop,token); break;
                         default: await WindowsTools.Act(view!,item!,proposal,token); break;

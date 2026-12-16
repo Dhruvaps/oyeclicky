@@ -21,3 +21,16 @@ A bounded parser recognizes explicit app launches, switching, scrolling, Chrome 
 A push-to-talk submission waits for both a finalized transcript and key release. The transcript stays visible, and the turn can be consumed only once. Local Stop and the emergency hotkey cancel pending work. Speech names remain as recognized so an ambiguous app or control can be resolved against current desktop context.
 
 Guidance shows a timed highlight with cursor tracking off. UI Automation proposals use current control IDs, bounds and parent labels. A screenshot-only proposal supplies fractions across the captured monitor. OyeClicky checks its age, monitor geometry and target visibility before mapping the point to desktop pixels. Duplicate snapshots within a request reuse the image already sent to Codex.
+
+
+## Conversation recovery and window context
+
+The app-server thread ID is saved through atomic replacement. A missing rollout or missing thread can start a replacement thread once before speech or desktop dispatch. If a turn has begun speaking or a desktop action has been dispatched, the app clears the stale thread and ends the task so it cannot repeat effects. Normal app-server shutdown closes stdin before falling back to process termination.
+
+The executor can discover and rank desktop windows, observe a window without activating it, or activate a validated window identity. UI Automation supplies the compact initial control context. A screenshot is captured on demand when accessible labels are insufficient or a request concerns visual content. Independent capture and accessibility inspection can run concurrently. Exact JPEG hashes deduplicate captures within a turn. A recent UI Automation highlight can ground a follow-up after control identity is resolved again.
+
+The procedure bounds the number of proposal steps and records a dispatch ledger so the same mutation against the same control is not sent twice within a request. Guide never mutates windows. Assisted Drive permits a model to propose routine opens, scoped scrolling and explicitly requested activation of a named window. Other actions, including clicks, typing, drag and tabs or searches proposed by the model, require review. Desktop actions verify a relevant observed state change where Windows exposes one. Uncertain outcomes end the task.
+
+## Diagnostic journal
+
+Two bounded rotating JSONL files record typed events, timing, operation IDs, selected control types and HRESULTs. The journal API accepts numbers and known event types. Logs exclude screenshots, transcript text, titles, thread IDs and auth material. Diagnostic export can optionally include the last transcript retained in memory. The waveform shows microphone amplitude and updates only while recording.

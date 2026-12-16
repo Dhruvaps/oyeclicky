@@ -6,6 +6,7 @@ static class BrowserCheck
 {
     [DllImport("user32")] static extern nint GetForegroundWindow();
     [DllImport("user32")] static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32")] static extern short GetAsyncKeyState(int key);
     public static async Task Run(string? query)
     {
         if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")
@@ -25,7 +26,7 @@ static class BrowserCheck
             <script>
               const source = document.querySelector('#source');
               const target = document.querySelector('#drop');
-              const status = document.querySelector('output');
+              const status = document.querySelector('output:not(#verification)');
               let origin;
               source.addEventListener('pointerdown', event => {
                 origin = event.clientX;
@@ -46,6 +47,8 @@ static class BrowserCheck
                   document.title = 'Drop received';
               });
             </script>
+            <button onclick="document.querySelector('#verification').textContent='Confirmed without a title change'">Verify state change</button>
+            <output id="verification">Awaiting click</output>
             <details><summary>Fixture menu</summary><p>Menu content</p></details>
             <main style="height:3200px">Scrolling content</main>
             """);
@@ -89,12 +92,37 @@ static class BrowserCheck
             await WindowsTools.Act(next,button,new Proposal("click",button.Id,"",""),token);
             if (!Inspect().Title.Contains("Accepted input test input")) throw new Exception("Click outcome failed");
             Console.WriteLine("UIA click verified");
+            var verifyView=Inspect();
+            var verifyControl=Target(verifyView,"Verify state change",50000);
+            await WindowsTools.Act(verifyView,verifyControl,new Proposal("click",verifyControl.Id,"Confirmed without a title change",""),token);
+            Console.WriteLine("Verified accessible result with unchanged window title");
+            await WindowsTools.Shortcut(Inspect(),"Tab",token);
+            Console.WriteLine("Verified approved keyboard shortcut moves focus");
             var pointerView=Inspect();
             var doubleClick=Target(pointerView,"Open by double-click",50000);
             await WindowsTools.PointerAction(pointerView,doubleClick,null,token);
             if(!Inspect().Title.Contains("Double-click received")) throw new Exception("Double-click outcome failed");
             Console.WriteLine("Verified native double-click outcome");
             var dragView=Inspect();
+            using (var stopDrag=CancellationTokenSource.CreateLinkedTokenSource(token)) {
+                var activeDrag=WindowsTools.PointerAction(dragView,Target(dragView,"Drag source",50000),
+                    Target(dragView,"Drop destination",50000),stopDrag.Token);
+                bool mouseDown=false;
+                while(!activeDrag.IsCompleted && !mouseDown) {
+                    mouseDown=GetAsyncKeyState(1)<0;
+                    if(!mouseDown) await Task.Delay(12,token);
+                }
+                stopDrag.Cancel();
+                try {
+                    await activeDrag;
+                    throw new Exception("Drag finished before it could be cancelled");
+                } catch (OperationCanceledException) when (mouseDown && stopDrag.IsCancellationRequested) {
+                    if(GetAsyncKeyState(1)<0 || Inspect().Title!=dragView.Title)
+                        throw new Exception("Cancelled drag did not release the mouse without dropping");
+                    Console.WriteLine("Verified cancellation during a held native drag");
+                }
+            }
+            dragView=Inspect();
             try {
                 await WindowsTools.PointerAction(dragView,Target(dragView,"Drag source",50000),
                     Target(dragView,"Drop destination",50000),token);

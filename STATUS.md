@@ -1,5 +1,9 @@
 # OyeClicky status
 
+## Laptop acceptance at 3aff7d0
+
+The user confirmed File Explorer launch, Calculator launch, a Chrome search in a new tab, AI highlighting of Chrome's Close button, and a live answer about the actual screen. The live answer described the ChatGPT conversation, checklist, Calculator position and value, and current OyeClicky mode. The same laptop run failed to enter Notepad text. ChatGPT Share highlighting and spoken Stop during an active task still need retesting. Starting a new chat temporarily cleared a missing-rollout error.
+
 ## Desktop commands and independent guidance
 
 The unsigned Windows x64 checkpoint at `3aff7d0` passed Windows CI. It includes one-shot push-to-talk submission on key release, Enter for typed commands, an independent AI highlight, and Guide, Review and Assisted Drive. Automatic execution is limited to explicit, locally parsed routines. Model-proposed desktop mutations still require review. [Download the ZIP](https://github.com/Dhruvaps/oyeclicky/actions/runs/49732819423/artifacts/16967889469) · [Windows CI](https://github.com/Dhruvaps/oyeclicky/actions/runs/49732819423)

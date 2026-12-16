@@ -79,7 +79,9 @@ var tests = new (string Name, Func<bool> Run)[] {
     ("reject offscreen visual points", () => Rejects<ArgumentException>(() => Proposal.ImagePoint("1.1,0")) &&
         Rejects<ArgumentException>(() => Proposal.ImagePoint("NaN,0"))),
     ("accessibility and image inspection", () => !Proposal.PrefersImage("Show me the close button") &&
-        Proposal.PrefersImage("What is currently on my screen?")),
+        Proposal.PrefersImage("What is currently on my screen?") &&
+        Proposal.NeedsImageForControl("Show me the Share button in ChatGPT",["Close","New tab"]) &&
+        !Proposal.NeedsImageForControl("Show me the Share button in ChatGPT",["Share conversation"])),
     ("application intent uses bounded name", () => new WindowLabel(1,"chrome","ChatGPT — Google Chrome").IsNamedIn("Show me Share in ChatGPT") &&
         !new WindowLabel(1,"calc","Calculator").IsNamedIn("Recalculate a number")),
     ("model action scope", () => {

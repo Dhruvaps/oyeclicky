@@ -25,7 +25,7 @@ Record the commit, OS build, resolution and DPI. Enable **Highlight cursor** and
 
 ## Test capture and controls
 
-- Enable **Highlight cursor**. Click **Preview monitor under cursor (2 s)** and move to a monitor showing non-sensitive content. Check the displayed process, title, resolution, backend and latency. The ring should stay visible on the desktop and be absent from the preview. Repeat on a second display at different scaling. The app requests one snapshot per click. DXGI is the fallback when WGC is unavailable.
+- Expand **Advanced diagnostics** and enable **Highlight cursor**. Click **Preview monitor under cursor (2 s)** and move to a monitor showing non-sensitive content. Check the displayed process, title, resolution, backend and latency. The ring should stay visible on the desktop and be absent from the preview. Repeat on a second display at different scaling. The app requests one snapshot per click. DXGI is the fallback when WGC is unavailable.
 - Record CPU, working set and ring updates/s while idle and moving. These are short process samples. For frame timing use a compositor tracing tool. Verify the earlier click-through and immediate toggle-off behavior again.
 - Press **Ctrl+Alt+Esc** while a preview is pending, while listening and during playback. Verify capture does not appear, the ring disappears and audio stops. Check the panel for shortcut collisions.
 
@@ -51,7 +51,7 @@ Extract all files including the codex subfolder. Reuse the existing local models
 - Type into the transcript field and press **Enter** or click **Ask Codex**. Reopen the app to continue the last saved thread. **New chat** starts a separate thread. Sign out disconnects this profile.
 - Under **AI settings and permissions**, enable **Speak answers** and optionally **Submit completed push-to-talk commands**. The app waits for both the final transcript and key release, and saves this preference locally. With submission off, check or edit the transcript and press Enter.
 - Enable sharing only for non-sensitive screens. Focus the target window before using push-to-talk. The app remembers the last external window for typed prompts. It sends a full monitor image and visible control labels when relevant. A model may request additional inspections. Keep the target visible and unobstructed.
-- Select **Guide** for answers and highlights. **Review** asks permission before changing an app. **Assisted Drive** runs commands such as “Open Windows File Explorer,” “Switch to Chrome,” “Scroll down,” “Search for cars in a new Chrome tab,” and “Open Notepad and type Hello Dhruva” locally. These use the same outcome checks as reviewed actions. Model-proposed changes still require **Allow once**. Desktop mode starts in Guide on every launch.
+- Select **Guide** for answers and highlights. **Review** asks permission before changing an app. **Assisted Drive** runs commands such as “Open Windows File Explorer,” “Switch to Chrome,” “Scroll down,” “Search for cars in a new Chrome tab,” and “Open Notepad and type Hello Dhruva” locally. These use the same outcome checks as reviewed actions. Model-proposed opens, scrolls and named-window switches can run directly when they match the current request. Another action still requires **Allow once**. Desktop mode starts in Guide on every launch.
 - Keep **Highlight cursor** off to test the independent AI highlight. It clears after eight seconds or when you stop the task. For a target behind OyeClicky or another window, move the covering window away before requesting a highlight.
 
 ### Interactive acceptance checklist
@@ -60,3 +60,13 @@ Extract all files including the codex subfolder. Reuse the existing local models
 2. Ask “Show me where the close button is.” Confirm the ring lands on the correct window control and no click occurs. Move the physical cursor away and check that the ring stays on Close.
 3. With English Chrome installed, choose Assisted Drive and ask “Search for cars in a new Chrome tab.” Verify a new tab, correct results and unchanged original tabs. Browser language, consent pages, inaccessible controls and network challenges can prevent confirmation.
 4. During a long reply hold the push-to-talk shortcut and say “Stop.” Verify playback and further actions stop. Repeat during a pending confirmation and test Ctrl+Alt+Esc without speaking.
+
+
+### Laptop checks for this checkpoint
+
+1. Open an existing Notepad window with unsaved text. Use Assisted Drive and say “Open Notepad and type Hello Dhruva.” Check the new tab or window, exact typed text, and existing document.
+2. With a non-sensitive ChatGPT conversation visible, turn on screen sharing and ask “Show me where the Share button is in ChatGPT.” Keep the ChatGPT window unobstructed. Move the pointer to verify the highlight stays on the control. Try “Click that one” in Review mode and inspect the confirmation before proceeding.
+3. During playback or a multi-step task, press push-to-talk and say “Stop.” Check that audio stops and no further action runs. Exercise Ctrl+Alt+Esc while an approval is pending. Release the key before starting another request.
+4. Close and reopen OyeClicky and send a follow-up in the existing Codex chat. Capture elapsed times on the ultrawide and a second monitor. Report any recovery message and whether it started a separate thread.
+
+Use **Export diagnostics** in **AI settings and permissions** after a failure. The rolling report excludes screenshots, conversation text and credentials. Select **Include last recognized transcript** only if that text is safe to share.

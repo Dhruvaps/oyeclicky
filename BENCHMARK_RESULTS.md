@@ -19,3 +19,10 @@ Use the specified Ryzen 6800H, 16 GB, RTX 3050 Ti 4 GB host at 3440×1440. Recor
 ## Desktop command checkpoint
 
 The hosted Windows run at 3aff7d0 sampled 0.23% average CPU over 5.00 seconds, 130.2 MiB working set, and 24.0 ring updates per second. The first 1024×768 frame took 208 ms with WGC and 39 ms with DXGI in successive samples. These are measurements from the hosted runner. Laptop input latency, physical ultrawide performance and presented frame rate remain unmeasured. [Windows run](https://github.com/Dhruvaps/oyeclicky/actions/runs/49732819423)
+
+
+## Paced ASR fixture
+
+The unchanged recognition model ran on the Linux cloud host with two Kokoro-generated English reference utterances fed in 32 ms blocks. It recognized all ten reference words. The nine-word sentence produced its first partial at 1,468 ms and final result at 3,419 ms from feed start. The one-word Stop produced a final at 1,402 ms and no partial. This exercises ASR timing and accuracy on a small generated fixture. It cannot establish microphone-to-command latency or Indian English word error rate.
+
+To run a corpus, convert each recording to 16 kHz, mono, PCM16 WAV and create a JSON array with `file` and `reference` for each recording. Run `dotnet Checks/bin/Release/net10.0/Checks.dll --voice-benchmark <models> <manifest.json>` from the repository after a Release build. Paths may be relative to the manifest. Omit the manifest to run the generated smoke benchmark. It reports edit counts and timings without printing actual transcript text. Use the same consented Indian English clips before and after changing the recognizer.

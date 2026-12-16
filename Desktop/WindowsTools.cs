@@ -509,6 +509,28 @@ internal static class WindowsTools
         return focused.CurrentIsPassword==0 && Id(focused)==identity;
     }
 
+    public static async Task Shortcut(WindowView view,string key,CancellationToken token)
+    {
+        ushort[] chord=key.ToLowerInvariant() switch {
+            "tab"=>[9],
+            "shift+tab"=>[16,9],
+            "escape"=>[27],
+            "enter"=>[13],
+            "ctrl+f"=>[17,70],
+            "alt+left"=>[18,37],
+            "alt+right"=>[18,39],
+            _=>throw new ArgumentException("Unsupported shortcut")
+        };
+        await Focus(view,token);
+        var ui=Client();
+        string focus=Id(ui.GetFocusedElement());
+        Keys(view.Handle,token,chord);
+        await Wait(()=>{
+            if (Pid(view.Handle)!=view.Pid || Name(view.Handle)!=view.Title) return true;
+            return GetForegroundWindow()==view.Handle && Id(ui.GetFocusedElement())!=focus;
+        },token);
+    }
+
     public static async Task Act(WindowView view,ControlRef item,Proposal proposal,CancellationToken token)
     {
         await Focus(view,token);
@@ -554,11 +576,23 @@ internal static class WindowsTools
                     ?ExpandCollapseState.ExpandCollapseState_Expanded:ExpandCollapseState.ExpandCollapseState_Collapsed),token);
                 break;
             case "click":
-                var invoke=(IUIAutomationInvokePattern)e.GetCurrentPattern(10000);
+                string expected=proposal.Value.Trim();
+                bool Present(WindowView current) => current.Controls.Any(control=>
+                    control.Name.Equals(expected,StringComparison.OrdinalIgnoreCase));
+                if (expected.Length>0 && Present(view))
+                    throw new InvalidOperationException("The expected result was already visible.");
                 RequireFocus(view.Handle,token);
-                invoke.Invoke();
-                await Wait(()=>Pid(view.Handle)==0 || (Pid(view.Handle)==view.Pid &&
-                    (Name(view.Handle)!=view.Title || Inspect(view.Handle,token).Controls.All(x=>x.Identity!=item.Identity))),token);
+                if(e.GetCurrentPattern(10000) is IUIAutomationInvokePattern invoke) invoke.Invoke();
+                else {
+                    MovePointer(view.Handle,item.X,item.Y,token);
+                    RequireFocus(view.Handle,token);
+                    Mouse([new(){mouseFlags=2},new(){mouseFlags=4}]);
+                }
+                await Wait(()=>{
+                    if (expected.Length>0) return Pid(view.Handle)==view.Pid && Present(Inspect(view.Handle,token));
+                    return Pid(view.Handle)==0 || (Pid(view.Handle)==view.Pid &&
+                        (Name(view.Handle)!=view.Title || Inspect(view.Handle,token).Controls.All(x=>x.Identity!=item.Identity)));
+                },token);
                 break;
             default: throw new InvalidOperationException("Unsupported operation");
         }
