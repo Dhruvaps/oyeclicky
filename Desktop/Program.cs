@@ -77,7 +77,7 @@ sealed partial class Assistant : Application
                 previous = size;
             }
             if (!marker.AppWindow.IsVisible) marker.AppWindow.Show(false);
-            updates++;
+            updates++; totalUpdates++;
             status.Text = $"X {p.X}   Y {p.Y}   DPI {dpi}";
         };
         Tools(panel, handle, toggle);

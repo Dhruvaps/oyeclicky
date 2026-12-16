@@ -1,0 +1,134 @@
+using NAudio.CoreAudioApi;
+using Microsoft.UI.Xaml.Controls;
+using NAudio.Wave;
+using OyeClicky;
+using System.Threading.Channels;
+
+sealed partial class Assistant
+{
+    static readonly string models = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                                "OyeClicky","models");
+    readonly SemaphoreSlim audioLock = new(1);
+    CancellationTokenSource? turn;
+    CancellationTokenSource? releaseMic;
+    readonly TextBox readback = new() { Header="Local speech • transcript or typed text", MaxLength=1024 };
+    Listener? listener;
+    Speaker? speaker;
+
+    partial void AddVoice(StackPanel stack)
+    {
+        var play = new Button { Content="Read aloud" };
+        play.Click += (_,_) => {
+            if (held || string.IsNullOrWhiteSpace(readback.Text)) return;
+            string text=readback.Text;
+            RunAudio((source,report)=>Play(text,source.Token,report));
+        };
+        stack.Children.Insert(stack.Children.IndexOf(speech)+1,readback);
+        stack.Children.Insert(stack.Children.IndexOf(readback)+1,play);
+    }
+
+    partial void HaltAudio()
+    {
+        turn?.Cancel();
+        releaseMic?.Cancel();
+        if (closed) {
+            _ = Task.Run(async () => {
+                await audioLock.WaitAsync();
+                try { listener?.Dispose(); speaker?.Dispose(); }
+                finally { audioLock.Release(); }
+            });
+        }
+    }
+
+    partial void Talk(bool down)
+    {
+        if (!down) { releaseMic?.Cancel(); return; }
+        var release = new CancellationTokenSource();
+        RunAudio((source, report)=>Record(release.Token,source.Token,report));
+        releaseMic=release;
+    }
+
+    async void RunAudio(Func<CancellationTokenSource,Action<string>,Task<string?>> operation)
+    {
+        HaltAudio();
+        var queue=speech.DispatcherQueue;
+        using var source=new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        turn=source;
+        speech.Text="Preparing local audio…";
+        void Report(string value) => queue.TryEnqueue(() => {
+            if (!closed && turn==source && !source.IsCancellationRequested) speech.Text=value;
+        });
+        try {
+            var text=await Task.Run(async () => {
+                await audioLock.WaitAsync(source.Token);
+                try { return await operation(source,Report); }
+                finally { audioLock.Release(); }
+            });
+            if (closed || turn!=source || source.IsCancellationRequested) return;
+            if (text!=null) readback.Text=text;
+            speech.Text=text switch { null=>"Playback complete", ""=>"No speech detected", _=>"Transcript ready" };
+        } catch (OperationCanceledException) {
+            if (!closed && turn==source) speech.Text="Audio stopped";
+        } catch (Exception ex) {
+            if (!closed && turn==source && !source.IsCancellationRequested) speech.Text=ex.Message;
+        } finally { if (turn==source) { turn=null; releaseMic?.Dispose(); releaseMic=null; } }
+    }
+
+    async Task<string?> Record(CancellationToken released, CancellationToken token, Action<string> report)
+    {
+        Models.Require(models,"","silero_vad.onnx");
+        token.ThrowIfCancellationRequested();
+        if (released.IsCancellationRequested) return "";
+        var channel=Channel.CreateBounded<float[]>(256);
+        using var mic=new WasapiCapture { WaveFormat=new WaveFormat(16000,16,1) };
+        mic.DataAvailable+=(_,e)=>{
+            if (!channel.Writer.TryWrite(Models.Pcm16(e.Buffer,e.BytesRecorded)))
+                channel.Writer.TryComplete(new IOException("Microphone backlog exceeded"));
+        };
+        mic.RecordingStopped+=(_,e)=>channel.Writer.TryComplete(e.Exception);
+        mic.StartRecording();
+        report("● Microphone on • release to finish");
+        using var stop=token.Register(mic.StopRecording);
+        using var finish=released.Register(mic.StopRecording);
+        try {
+            listener??=new Listener(models);
+            return await listener.Listen(channel.Reader.ReadAllAsync(token),
+                text=>report((released.IsCancellationRequested ? "Partial • " : "● Partial • ")+text),on=>report(on?"● Speech detected":"Finishing…"),token);
+        } finally { mic.StopRecording(); channel.Writer.TryComplete(); }
+    }
+
+    async Task<string?> Play(string text, CancellationToken token, Action<string> report)
+    {
+        speaker??=new Speaker(models);
+        using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(token);
+        var chunks=Channel.CreateBounded<(int Rate,float[] Samples)>(2);
+        var producer=Task.Run(async () => {
+            try {
+                foreach (var chunk in speaker.Synthesize(text,lifetime.Token))
+                    await chunks.Writer.WriteAsync(chunk,lifetime.Token);
+                chunks.Writer.TryComplete();
+            } catch(Exception ex) { chunks.Writer.TryComplete(ex); }
+        });
+        try {
+            await foreach(var chunk in chunks.Reader.ReadAllAsync(token)) {
+                token.ThrowIfCancellationRequested();
+                var bytes=new byte[chunk.Samples.Length*4];
+                Buffer.BlockCopy(chunk.Samples,0,bytes,0,bytes.Length);
+                using var wave=new RawSourceWaveStream(new MemoryStream(bytes), WaveFormat.CreateIeeeFloatWaveFormat(chunk.Rate,1));
+                using var output=new WasapiOut();
+                var done=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                output.PlaybackStopped+=(_,e)=>{
+                    if (e.Exception!=null) done.TrySetException(e.Exception);
+                    else done.TrySetResult();
+                };
+                output.Init(wave);
+                token.ThrowIfCancellationRequested();
+                report("Speaking • hold PTT to interrupt");
+                output.Play();
+                try { await done.Task.WaitAsync(token); }
+                finally { output.Stop(); }
+            }
+        } finally { lifetime.Cancel(); await producer; }
+        return null;
+    }
+}

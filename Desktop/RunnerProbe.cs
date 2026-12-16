@@ -1,0 +1,37 @@
+using System.Diagnostics;
+using Microsoft.UI.Xaml.Controls;
+using OyeClicky;
+
+sealed partial class Assistant
+{
+    // A dedicated run on an ephemeral hosted runner. Never persist screen content.
+    async void Probe(ToggleSwitch toggle, bool excluded)
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" ||
+            !Environment.GetCommandLineArgs().Contains("--runner-probe")) return;
+        var file=Path.Combine(AppContext.BaseDirectory,"probe.txt");
+        void Log(string text) => File.AppendAllText(file,text+Environment.NewLine);
+        try {
+            await Task.Delay(1500);
+            using var proc=Process.GetCurrentProcess();
+            var cpu=proc.TotalProcessorTime;
+            var clock=Stopwatch.StartNew();
+            await Task.Delay(5000);
+            proc.Refresh();
+            Log($"idle {clock.Elapsed.TotalSeconds:F2}s CPU {Diagnostics.Cpu(proc.TotalProcessorTime-cpu,clock.Elapsed,Environment.ProcessorCount):F2}% working set {proc.WorkingSet64/1048576d:F1} MiB");
+            toggle.IsOn=true;
+            var start=totalUpdates;
+            clock.Restart();
+            await Task.Delay(3000);
+            Log($"overlay {(totalUpdates-start)/clock.Elapsed.TotalSeconds:F1} updates/s, exclusion set {excluded}");
+            if (!excluded || !Native.GetCursorPos(out var point)) return;
+            var display=MonitorFromPoint(point,2);
+            using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            clock.Restart();
+            var result=await Task.Run(()=>Capture.Snapshot(display,deadline.Token));
+            using var frame=result.Frame;
+            Log($"{result.Backend} {frame.PixelWidth}x{frame.PixelHeight} acquisition {clock.ElapsedMilliseconds} ms");
+        } catch (Exception ex) { Log($"probe unavailable {ex.GetType().Name} {ex.HResult:X8}"); }
+        finally { panel!.Close(); }
+    }
+}

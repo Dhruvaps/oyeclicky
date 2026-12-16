@@ -30,3 +30,19 @@ jobs:
           name: OyeClicky-win-x64
           path: artifacts/win-x64/
           if-no-files-found: error
+      - name: Measure hosted runner only
+        continue-on-error: true
+        shell: pwsh
+        run: ./scripts/runner-probe.ps1
+      - name: Exercise real local speech models
+        shell: pwsh
+        run: |
+          try {
+            ./scripts/setup-voice.ps1
+            dotnet run --project Checks -c Release --no-build -- --voice "$env:LOCALAPPDATA\OyeClicky\models" 2>&1 |
+              ForEach-Object { Write-Host "::notice::$_" }
+            if ($LASTEXITCODE) { throw "Speech regression failed ($LASTEXITCODE)" }
+          } catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            throw
+          }

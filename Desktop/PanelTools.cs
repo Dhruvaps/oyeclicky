@@ -23,7 +23,7 @@ sealed partial class Assistant
     [DllImport("comctl32")] static extern nint DefSubclassProc(nint h, uint msg, nint wp, nint lp);
 
     Subclass? hook;
-    int updates;
+    int updates, totalUpdates;
     bool held, closed;
     readonly TextBlock speech = new() { TextWrapping = TextWrapping.Wrap };
     readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap };
@@ -151,6 +151,7 @@ sealed partial class Assistant
             updates=0; prior=now;
         };
         sampler.Start();
+        Probe(toggle,excluded);
         window.Closed += (_,_) => {
             closed=true; sampler.Stop(); Stop(); process.Dispose();
             UnregisterHotKey(hwnd,1); UnregisterHotKey(hwnd,2); RemoveWindowSubclass(hwnd,hook,1);

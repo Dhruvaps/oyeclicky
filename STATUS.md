@@ -24,3 +24,7 @@ Use Windows CI for MakePri and WINDOWS.md for interactive Windows 11 x64 checks.
 ## Capture and controls milestone
 
 Managed compilation and 21 local checks passed. Added WGC snapshots, DXGI duplication on the matching output, rotation handling, per-monitor DPI lookup, marker exclusion, foreground process and title, global hold and stop keys, and live process metrics. The original ring rendering code remains in place. The earlier laptop confirmation applies only to the original build. New capture, exclusion, mixed DPI, hotkeys, latency and resource readings require interactive verification. Updates per second count ring position updates, not frames presented.
+
+## Voice milestone
+
+Windows run 49701015091 built the capture milestone and passed 21 checks. The subsequent voice changes passed 25 local regression checks and managed compilation. With checksum-verified models, a Linux CPU test synthesized a sentence with Kokoro, detected speech and silence using Silero, produced two partial Zipformer transcripts, and recognized the complete sentence after extending final decoder padding. WASAPI recording, playback, interruption and Windows UI behavior need laptop testing. Models are installed separately by setup-voice.ps1.

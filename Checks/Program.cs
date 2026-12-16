@@ -20,6 +20,10 @@ var tests = new (string Name, Func<bool> Run)[] {
     ("portrait", () => { int[] a = [1,2,3,4,5,6]; return Diagnostics.Rotate(a,3,2,1) == (2,3) && a.SequenceEqual([4,1,5,2,6,3]) && Diagnostics.Rotate(a,2,3,3) == (3,2) && a.SequenceEqual([1,2,3,4,5,6]); }),
     ("inverted", () => { int[] a = [1,2]; Diagnostics.Rotate(a,2,1,2); return a.SequenceEqual([2,1]); }),
     ("bad pitch", () => Rejects<ArgumentException>(() => Diagnostics.Rotate([1],2,2,0))),
+    ("signed PCM", () => Models.Pcm16([0,128,0,0,255,127],6).SequenceEqual([-1f,0f,32767f/32768])),
+    ("partial PCM", () => Rejects<ArgumentException>(() => Models.Pcm16([1],1))),
+    ("sentence split", () => Models.Phrases("One. Two?").SequenceEqual(["One.","Two?"])),
+    ("phrase bound", () => Models.Phrases(new string('x',321)).Select(s=>s.Length).SequenceEqual([160,160,1])),
     ("origin", () => screen.Target(0,0) == (-3440,-200)),
     ("inclusive edge", () => screen.Target(1,1) == (-1,1239)),
     ("center", () => screen.Target(.5,.5) == (-1720,520)),
@@ -33,10 +37,12 @@ var tests = new (string Name, Func<bool> Run)[] {
 };
 foreach (var test in tests)
     if (!test.Run()) throw new Exception(test.Name);
-Console.WriteLine($"{tests.Length} mapping checks passed");
+Console.WriteLine($"{tests.Length} regression checks passed");
 
 static bool Rejects<T>(Action action) where T : Exception
 {
     try { action(); return false; }
     catch (T) { return true; }
 }
+
+if (args is ["--voice",var root]) await AudioCheck.Run(root);

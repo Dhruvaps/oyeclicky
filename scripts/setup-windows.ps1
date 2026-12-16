@@ -67,7 +67,8 @@ try {
         throw "MakePri failed to verify PanelTitle in $index"
     }
     Write-Output "Windows resources: $index contains PanelTitle"
-    foreach ($name in 'OyeClicky.exe','Microsoft.UI.Xaml.dll','coreclr.dll',$index) {
+    foreach ($name in 'OyeClicky.exe','Microsoft.UI.Xaml.dll','coreclr.dll','sherpa-onnx-c-api.dll','onnxruntime.dll',$index) {
         if (!(Test-Path "$out\$name" -PathType Leaf)) { throw "Missing $name" }
     }
+    Copy-Item "$PSScriptRoot/setup-voice.ps1" $out -Force
 } finally { Pop-Location }
