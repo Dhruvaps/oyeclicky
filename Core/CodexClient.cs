@@ -51,13 +51,13 @@ public sealed class CodexClient : IDisposable
         }
         return x;
     }
-    async Task<JsonElement> Call(string method,object args)
+    async Task<JsonElement> Call(string method,object args,Action<JsonElement>? notification=null)
     {
         int id=++serial;
         await Send(new {id,method,@params=args});
         while(true) {
             var x=await Next();
-            if(!x.TryGetProperty("id",out var n)||n.GetInt32()!=id) continue;
+            if(!x.TryGetProperty("id",out var n)||n.GetInt32()!=id) { notification?.Invoke(x); continue; }
             if(x.TryGetProperty("error",out var e)) throw new InvalidOperationException(e.GetProperty("message").GetString());
             return x.GetProperty("result");
         }
@@ -96,13 +96,17 @@ public sealed class CodexClient : IDisposable
     {
         var input=new List<object>{new{type="text",text=message}};
         if(image!=null) input.Add(new{type="image",url=image});
-        var result=await Call("turn/start",new{threadId=thread,input,outputSchema=Proposal.Schema});
+        var pending=new Queue<JsonElement>();
+        var result=await Call("turn/start",new{threadId=thread,input,outputSchema=Proposal.Schema}, note=>{
+            if (pending.Count>=1024) throw new InvalidDataException("Too many events before turn start");
+            pending.Enqueue(note);
+        });
         var id=result.GetProperty("turn").GetProperty("id").GetString();
         var reply=new ReplyStream();
         string? final=null;
         while(true) {
-            var x=await Next();
-            string? method=x.GetProperty("method").GetString();
+            var x=pending.TryDequeue(out var note)?note:await Next();
+            string? method=x.TryGetProperty("method",out var name)?name.GetString():null;
             if(method is not ("item/agentMessage/delta" or "item/completed" or "turn/completed")) continue;
             var p=x.GetProperty("params");
             if(p.GetProperty("threadId").GetString()!=thread) continue;

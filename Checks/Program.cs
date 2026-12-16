@@ -43,6 +43,41 @@ var tests = new (string Name, Func<bool> Run)[] {
         stream.Append("""{"action":"click","target":1,"value":"","reply":"Unsafe."}""",_=>throw new Exception());
         return stream.Finish(_=>throw new Exception()).Action=="click";
     }),
+    ("voice release first", () => {
+        var turn = new VoiceSubmission();
+        return turn.Release()==null && turn.Complete(" open calculator ")=="open calculator" &&
+            turn.Release()==null && turn.Complete("again")==null;
+    }),
+    ("voice endpoint first", () => {
+        var turn = new VoiceSubmission();
+        return turn.Complete("open calculator")==null && turn.Release()=="open calculator" && turn.Release()==null;
+    }),
+    ("empty voice command", () => {
+        var turn = new VoiceSubmission();
+        return turn.Release()==null && turn.Complete("   ")==null;
+    }),
+    ("local Explorer intent", () => Routine.Parse("Open Windows File Explorer.")==new Routine("open","explorer","")),
+    ("local Chrome intent", () => Routine.Parse("Search for cars on new tab in Chrome")==new Routine("search","chrome","cars")),
+    ("local Notepad intent", () => Routine.Parse("Open Notepad and type Hello Dhruva.")==new Routine("type","notepad","Hello Dhruva.")),
+    ("local switch and scroll", () => Routine.Parse("Switch to Chrome.")==new Routine("switch","chrome","") &&
+        Routine.Parse("Scroll down.")==new Routine("scroll","","down")),
+    ("review consequential commands", () => {
+        var routine = Routine.Parse("Open Calculator");
+        return Routine.Parse("Open Explorer and delete my files")==null &&
+            DesktopPolicy.Decide(DesktopMode.Guide,routine)==Permission.Denied &&
+            DesktopPolicy.Decide(DesktopMode.Review,routine)==Permission.Confirm &&
+            DesktopPolicy.Decide(DesktopMode.AssistedDrive,routine)==Permission.Execute &&
+            DesktopPolicy.Decide(DesktopMode.AssistedDrive,null)==Permission.Confirm;
+    }),
+    ("verify displayed address", () => Proposal.IsSearchAddress("www.google.com/search?q=new+cars","new cars") &&
+        !Proposal.IsSearchAddress("https://www.google.com.example/search?q=new+cars","new cars") &&
+        !Proposal.IsSearchAddress("https://www.google.com/search?q=new+cars&q=wrong","new cars")),
+    ("map visual point on secondary display", () => {
+        var (x,y)=Proposal.ImagePoint("0.5,0.25");
+        return new MonitorBounds(-3440,-900,3440,1440).Target(x,y)==(-1720,-540);
+    }),
+    ("reject offscreen visual points", () => Rejects<ArgumentException>(() => Proposal.ImagePoint("1.1,0")) &&
+        Rejects<ArgumentException>(() => Proposal.ImagePoint("NaN,0"))),
     ("origin", () => screen.Target(0,0) == (-3440,-200)),
     ("inclusive edge", () => screen.Target(1,1) == (-1,1239)),
     ("center", () => screen.Target(.5,.5) == (-1720,520)),
@@ -98,3 +133,4 @@ if(args is ["--protocol",var binary,var folder]) {
     Console.WriteLine("Codex sign-in handoff and protocol checks passed");
 }
 if(args is ["--browser", ..]) await BrowserCheck.Run(args.ElementAtOrDefault(1));
+if(args is ["--desktop"]) await DesktopCheck.Run();

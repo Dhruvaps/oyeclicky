@@ -28,6 +28,15 @@ sealed partial class Assistant
             var button=view.Controls.First(c=>c.Kind==50000 && c.Name.Contains("Stop"));
             await Task.Run(()=>WindowsTools.Validate(view,button,CancellationToken.None));
             Log($"UIA verified {view.Controls.Count} controls, stop at {button.X},{button.Y}");
+            if(toggle.IsOn || !ShowPin(button.X,button.Y) || toggle.IsOn || !marker!.AppWindow.IsVisible)
+                throw new InvalidOperationException("Independent highlight did not appear");
+            var position=marker.AppWindow.Position;
+            var size=marker.AppWindow.Size;
+            if (position.X+size.Width/2!=button.X || position.Y+size.Height/2!=button.Y)
+                throw new InvalidOperationException("Highlight did not land on UIA control");
+            ClearPin();
+            if(marker.AppWindow.IsVisible) throw new InvalidOperationException("Highlight did not clear");
+            Log("Independent UIA highlight verified with cursor tracking off");
             using var proc=Process.GetCurrentProcess();
             var cpu=proc.TotalProcessorTime;
             var clock=Stopwatch.StartNew();

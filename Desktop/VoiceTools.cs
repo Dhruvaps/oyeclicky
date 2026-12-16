@@ -11,6 +11,7 @@ sealed partial class Assistant
     readonly SemaphoreSlim audioLock = new(1);
     CancellationTokenSource? turn;
     CancellationTokenSource? releaseMic;
+    VoiceSubmission? voiceSubmission;
     TextBox readback = null!;
     Listener? listener;
     Speaker? speaker;
@@ -31,6 +32,7 @@ sealed partial class Assistant
 
     partial void HaltAudio()
     {
+        voiceSubmission=null;
         turn?.Cancel();
         releaseMic?.Cancel();
         if (closed) {
@@ -44,16 +46,22 @@ sealed partial class Assistant
 
     partial void Talk(bool down)
     {
-        if (!down) { releaseMic?.Cancel(); return; }
+        if (!down) {
+            releaseMic?.Cancel();
+            if (voiceSubmission?.Release() is { } text) onTranscript?.Invoke(text);
+            return;
+        }
         CancelAgent();
         var release = new CancellationTokenSource();
-        RunAudio((source, report)=>Record(release.Token,source.Token,report),release);
+        var submission=new VoiceSubmission();
+        RunAudio((source, report)=>Record(release.Token,source.Token,report),release,submission);
     }
 
-    async void RunAudio(Func<CancellationTokenSource,Action<string>,Task<string?>> operation, CancellationTokenSource? release=null)
+    async void RunAudio(Func<CancellationTokenSource,Action<string>,Task<string?>> operation, CancellationTokenSource? release=null, VoiceSubmission? submission=null)
     {
         HaltAudio();
         releaseMic=release;
+        voiceSubmission=submission;
         var queue=speech.DispatcherQueue;
         using var source=new CancellationTokenSource(TimeSpan.FromSeconds(90));
         turn=source;
@@ -70,7 +78,10 @@ sealed partial class Assistant
             if (closed || turn!=source || source.IsCancellationRequested) return;
             if (text!=null) readback.Text=text;
             speech.Text=text switch { null=>"Playback complete", ""=>"No speech detected", _=>"Transcript ready" };
-            if(text!=null) onTranscript?.Invoke(text);
+            if (text!=null && voiceSubmission==submission) {
+                if (Proposal.Stop(text)) onTranscript?.Invoke(text);
+                else if (submission?.Complete(text) is { } command) onTranscript?.Invoke(command);
+            }
         } catch (OperationCanceledException) {
             if (!closed && turn==source) speech.Text="Audio stopped";
         } catch (Exception ex) {

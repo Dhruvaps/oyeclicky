@@ -18,8 +18,15 @@ jobs:
           if ($LASTEXITCODE) { throw 'Restore failed' }
           dotnet run --project Checks -c Release --no-restore -- --browser cars 2>&1 |
             ForEach-Object {
-              if ($_ -match '^(Verified|New Chrome|UIA|Google)') { Write-Host "::notice::$_" }
+              if ($_ -match '^(Verified|Switched|New Chrome|UIA|Google)') { Write-Host "::notice::$_" }
               elseif ($_ -match 'Unhandled exception|Search diagnostics|^ *at WindowsTools') { Write-Host "::error::$_" }
               else { Write-Host $_ }
             }
           if ($LASTEXITCODE) { throw 'Browser integration failed' }
+      - name: Verify Explorer, Calculator and Notepad
+        if: "!cancelled()"
+        shell: pwsh
+        run: |
+          dotnet run --project Checks -c Release --no-restore -- --desktop 2>&1 |
+            ForEach-Object { Write-Host "::notice::$_" }
+          if ($LASTEXITCODE) { throw 'Desktop routines failed' }

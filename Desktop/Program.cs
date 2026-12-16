@@ -59,29 +59,23 @@ sealed partial class Assistant : Application
             toggle.IsEnabled = false;
             status.Text = "Click-through unavailable";
         }
-        toggle.Toggled += (_, _) => {
-            if (toggle.IsOn) timer.Start();
-            else {
+        int previous = 0;
+        updatePointer = () => {
+            if (pin is not { } p && (!toggle.IsOn || !GetCursorPos(out p))) {
                 timer.Stop();
-                pin=null;
                 marker.AppWindow.Hide();
                 status.Text = "Pointer off";
-            }
-        };
-        int previous = 0;
-        timer.Tick += (_, _) => {
-            if (!GetCursorPos(out var p)) {
-                toggle.IsOn = false;
-                status.Text = "Cursor unavailable";
                 return;
             }
-            if (pin is { } destination) p=destination;
             if (GetDpiForMonitor(MonitorFromPoint(p,2),0,out var dpi,out _) != 0) dpi = GetDpiForWindow(handle);
             var size = MonitorBounds.Pixels(48, dpi == 0 ? 96u : dpi);
             marker.AppWindow.MoveAndResize(new(p.X-size/2, p.Y-size/2, size, size));
             if (size != previous) {
                 if (!Ring(handle, size)) {
+                    pin=null;
                     toggle.IsOn = false;
+                    timer.Stop();
+                    marker.AppWindow.Hide();
                     status.Text = "Overlay shape unavailable";
                     return;
                 }
@@ -89,8 +83,14 @@ sealed partial class Assistant : Application
             }
             if (!marker.AppWindow.IsVisible) marker.AppWindow.Show(false);
             updates++; totalUpdates++;
-            status.Text = $"X {p.X}   Y {p.Y}   DPI {dpi}";
+            status.Text = pin!=null ? "AI guidance • stop to clear" : $"X {p.X}   Y {p.Y}   DPI {dpi}";
         };
+        toggle.Toggled += (_, _) => {
+            if (toggle.IsOn) timer.Start();
+            else timer.Stop();
+            updatePointer();
+        };
+        timer.Tick += (_, _) => { if(pin==null) updatePointer(); };
         Tools(panel, handle, toggle, stack);
         panel.Closed += (_, _) => { timer.Stop(); marker.Close(); };
         panel.Activate();

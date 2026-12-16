@@ -2,6 +2,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using OyeClicky;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Channels;
 using Windows.Graphics.Imaging;
@@ -14,10 +16,14 @@ sealed partial class Assistant
     static string SessionFile => Path.Combine(home,"thread.txt");
     CancellationTokenSource? agent;
     System.Drawing.Point? pin;
+    Action? updatePointer;
+    DispatcherTimer? pinLifetime;
+    DesktopMode Mode => (DesktopMode)Math.Max(0,mode.SelectedIndex);
+    ComboBox mode=null!;
+    static string VoicePreference => Path.Combine(home,"voice-submit.txt");
     nint lastExternal;
-    bool signedIn;
     string? session;
-    ToggleSwitch ring=null!, share=null!, allow=null!, speak=null!, voiceAsk=null!;
+    ToggleSwitch ring=null!, share=null!, speak=null!, voiceAsk=null!;
     TextBlock response=null!, aiStatus=null!;
     ContentDialog? confirmation;
     Button sign=null!, ask=null!, fresh=null!;
@@ -33,8 +39,32 @@ sealed partial class Assistant
     {
         agent?.Cancel();
         confirmation?.Hide();
-        if(pin!=null) { pin=null; ring.IsOn=false; }
+        ClearPin();
     }
+
+    void ClearPin()
+    {
+        pinLifetime?.Stop();
+        if(pin==null) return;
+        pin=null;
+        updatePointer?.Invoke();
+    }
+
+    bool ShowPin(int x,int y)
+    {
+        if (!ring.IsEnabled) return false;
+        pin=new(x,y);
+        updatePointer?.Invoke();
+        if(pin==null) return false;
+        pinLifetime??=new DispatcherTimer{Interval=TimeSpan.FromSeconds(8)};
+        pinLifetime.Stop();
+        pinLifetime.Tick-=ExpirePin;
+        pinLifetime.Tick+=ExpirePin;
+        pinLifetime.Start();
+        return true;
+    }
+
+    void ExpirePin(object? sender,object args) => ClearPin();
 
     void SetupCompanion(StackPanel stack,ToggleSwitch toggle,Action stop,bool excluded)
     {
@@ -45,12 +75,20 @@ sealed partial class Assistant
         aiStatus=new TextBlock{Text="Checking local Codex sign-in…",TextWrapping=TextWrapping.Wrap};
         response=new TextBlock{TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true};
         share=new ToggleSwitch{Header="Share relevant monitor images and control names with Codex",IsEnabled=excluded};
-        allow=new ToggleSwitch{Header="Allow desktop proposals • confirm each step"};
+        mode=new ComboBox{Header="Desktop mode",ItemsSource=new[]{"Guide","Review","Assisted Drive"},SelectedIndex=0};
         speak=new ToggleSwitch{Header="Speak answers",IsOn=File.Exists(Path.Combine(models,Speaker.Model,"model.onnx"))};
-        voiceAsk=new ToggleSwitch{Header="Send push-to-talk transcripts to Codex"};
+        voiceAsk=new ToggleSwitch{Header="Submit completed push-to-talk commands"};
+        try { voiceAsk.IsOn=File.Exists(VoicePreference) && File.ReadAllText(VoicePreference)=="enabled"; }
+        catch(IOException) { }
+        voiceAsk.Toggled+=(_,_)=>{
+            try {
+                Directory.CreateDirectory(home);
+                File.WriteAllText(VoicePreference,voiceAsk.IsOn?"enabled":"disabled");
+            } catch(IOException) { aiStatus.Text="Could not save voice preference"; }
+        };
         var settings=new StackPanel {Spacing=6,Children={
             new TextBlock{Text="Codex stores threads locally. Shared images include the entire target monitor. Account limits apply.",TextWrapping=TextWrapping.Wrap},
-            share,allow,speak,voiceAsk}};
+            share,mode,speak,voiceAsk}};
         int at=stack.Children.IndexOf(readback)+1;
         foreach(var control in new UIElement[]{
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={ask,fresh}},
@@ -63,16 +101,21 @@ sealed partial class Assistant
             } catch(IOException ex) { aiStatus.Text=ex.Message; }
         };
         share.Toggled+=(_,_)=>{ if(!share.IsOn && sign.IsEnabled) CancelAgent(); };
-        allow.Toggled+=(_,_)=>{ if(!allow.IsOn && sign.IsEnabled) CancelAgent(); };
+        mode.SelectionChanged+=(_,_)=>CancelAgent();
         sign.Click+=(_,_)=>Account(true);
         ask.Click+=(_,_)=>Submit(readback.Text);
+        readback.KeyDown+=(_,e)=>{
+            if (e.Key!=Windows.System.VirtualKey.Enter) return;
+            e.Handled=true;
+            if (!e.KeyStatus.WasKeyDown) Submit(readback.Text);
+        };
         void Submit(string text) {
             if(Proposal.Stop(text)) { stop(); return; }
-            if(text.Trim().Length>0) Converse(text.Trim());
+            if (!string.IsNullOrWhiteSpace(text) && ask.IsEnabled) Converse(text.Trim());
         }
         onTranscript=text=>{
             if(Proposal.Stop(text)) stop();
-            else if(voiceAsk.IsOn && signedIn && text.Length>0) Submit(text);
+            else if(voiceAsk.IsOn && text.Length>0) Submit(text);
         };
         Account(false);
     }
@@ -93,7 +136,8 @@ sealed partial class Assistant
                 connected=false;
                 session=null;
                 response.Text="";
-                voiceAsk.IsOn=share.IsOn=allow.IsOn=false;
+                voiceAsk.IsOn=share.IsOn=false;
+                mode.SelectedIndex=0;
                 File.Delete(SessionFile);
             } else if(interact) {
                 aiStatus.Text="Finish sign-in in your browser";
@@ -101,7 +145,6 @@ sealed partial class Assistant
                 connected=true;
             }
             if(source.IsCancellationRequested) return;
-            signedIn=connected;
             if(connected && File.Exists(SessionFile)) {
                 string id=File.ReadAllText(SessionFile).Trim();
                 if(Guid.TryParse(id,out _)) session=id;
@@ -116,12 +159,30 @@ sealed partial class Assistant
         }
     }
 
-    async Task<string> MonitorImage(nint window,CancellationToken token)
+    internal sealed record ScreenImage(nint Display, MonitorBounds Bounds, string Url, string Hash, long CapturedAt);
+    internal static MonitorBounds DisplayBounds(nint display)
+    {
+        var info=new MonitorInfo{Size=40};
+        if(!GetMonitorInfoW(display,ref info)) throw new IOException("Monitor no longer available");
+        return new(info.Left,info.Top,info.Right-info.Left,info.Bottom-info.Top);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MonitorInfo {
+        public int Size,Left,Top,Right,Bottom,WorkLeft,WorkTop,WorkRight,WorkBottom,Flags;
+    }
+
+    [DllImport("user32",ExactSpelling=true)] static extern bool GetMonitorInfoW(nint monitor,ref MonitorInfo info);
+
+    async Task<ScreenImage> MonitorImage(nint window,CancellationToken token)
     {
         var display=MonitorFromWindow(window,2);
+        var bounds=DisplayBounds(display);
         var result=await Task.Run(()=>Capture.Snapshot(display,token),token);
         using var frame=result.Frame;
         token.ThrowIfCancellationRequested();
+        if(frame.PixelWidth!=bounds.Width || frame.PixelHeight!=bounds.Height || DisplayBounds(display)!=bounds)
+            throw new IOException("Monitor geometry changed while capturing");
         using var stream=new InMemoryRandomAccessStream();
         var encoder=await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId,stream);
         encoder.SetSoftwareBitmap(frame);
@@ -132,14 +193,17 @@ sealed partial class Assistant
         await reader.LoadAsync((uint)bytes.Length);
         reader.ReadBytes(bytes);
         token.ThrowIfCancellationRequested();
-        return "data:image/jpeg;base64,"+Convert.ToBase64String(bytes);
+        return new(display,bounds,"data:image/jpeg;base64,"+Convert.ToBase64String(bytes),
+            Convert.ToHexString(SHA256.HashData(bytes)),Stopwatch.GetTimestamp());
     }
     [System.Runtime.InteropServices.DllImport("user32")] static extern nint MonitorFromWindow(nint h,uint flags);
 
-    async Task Approve(string description,CancellationToken token)
+    async Task Approve(string description,CancellationToken token,Routine? routine=null)
     {
         token.ThrowIfCancellationRequested();
-        if(!allow.IsOn) throw new InvalidOperationException("Enable desktop proposals first.");
+        var permission=DesktopPolicy.Decide(Mode,routine);
+        if (permission==Permission.Denied) throw new InvalidOperationException("Guide mode only provides guidance. Choose Review or Assisted Drive to operate the desktop.");
+        if (permission==Permission.Execute) return;
         panel!.Activate();
         var dialog=new ContentDialog {
             XamlRoot=panel.Content.XamlRoot,Title="Allow this one action?",Content=description,
@@ -149,7 +213,7 @@ sealed partial class Assistant
         try {
             if(await dialog.ShowAsync()!=ContentDialogResult.Primary) throw new InvalidOperationException("Action denied");
             token.ThrowIfCancellationRequested();
-            if(!allow.IsOn) throw new OperationCanceledException();
+            if(Mode==DesktopMode.Guide) throw new OperationCanceledException();
         } finally { if(confirmation==dialog) confirmation=null; }
     }
 
@@ -164,7 +228,8 @@ sealed partial class Assistant
 
     async void Converse(string request)
     {
-        if(!signedIn || !sign.IsEnabled) { aiStatus.Text="Sign in before asking"; return; }
+        var routine=Routine.Parse(request);
+        if(routine==null && !sign.IsEnabled) { aiStatus.Text="Finish the sign-in check first"; return; }
         CancelAgent();
         HaltAudio();
         ObserveWindow();
@@ -172,14 +237,28 @@ sealed partial class Assistant
         using var source=new CancellationTokenSource(TimeSpan.FromMinutes(3));
         agent=source;
         var token=source.Token;
+        ask.IsEnabled=false;
         var queue=Channel.CreateBounded<string>(64);
         var playback=speak.IsOn?Task.Run(()=>ReadAnswers(queue.Reader,token),token):Task.CompletedTask;
         bool aloud=speak.IsOn;
         response.Text="";
         try {
+            if(routine!=null && Mode!=DesktopMode.Guide) {
+                await Approve(routine.Description,token,routine);
+                aiStatus.Text="Executing and verifying the requested action…";
+                response.Text=await Task.Run(()=>WindowsTools.RunRoutine(routine,target,token),token);
+                token.ThrowIfCancellationRequested();
+                aiStatus.Text="Verified on this PC";
+                if(aloud) { queue.Writer.TryWrite(response.Text); queue.Writer.TryComplete(); await playback; }
+                return;
+            }
             aiStatus.Text="Connecting…";
             using var client=new CodexClient(cli,home,token);
-            if(!await client.Connect()) throw new InvalidOperationException("Please sign in again");
+            if(!await client.Connect()) {
+                sign.Content="Sign in with ChatGPT";
+                throw new InvalidOperationException("Sign in with ChatGPT to submit this request.");
+            }
+            sign.Content="Sign out of Codex";
             string thread=await client.Thread(session);
             token.ThrowIfCancellationRequested();
             if(!Guid.TryParse(thread,out _)) throw new InvalidDataException("Invalid Codex thread");
@@ -189,7 +268,8 @@ sealed partial class Assistant
             var blank=(WindowView?)null;
             string observation="No action yet";
             bool inspect=share.IsOn && Proposal.NeedsScreen(request);
-            bool sentImage=false;
+            ScreenImage? screen=null;
+            string? sentHash=null;
             for(int step=1;step<=8;step++) {
                 token.ThrowIfCancellationRequested();
                 string? image=null;
@@ -198,15 +278,17 @@ sealed partial class Assistant
                     if(target==0) throw new InvalidOperationException("Switch to the target app before asking.");
                     aiStatus.Text="Sharing the target monitor and control names…";
                     view=await Task.Run(()=>WindowsTools.Inspect(target,token),token).WaitAsync(TimeSpan.FromSeconds(8),token);
-                    image=await MonitorImage(target,token);
-                    sentImage=true; inspect=false;
+                    screen=await MonitorImage(target,token);
+                    if (screen.Hash!=sentHash) { image=screen.Url; sentHash=screen.Hash; }
+                    inspect=false;
                 }
                 token.ThrowIfCancellationRequested();
                 var prompt=JsonSerializer.Serialize(new {
-                    userRequest=request,step,observation,screenPermission=share.IsOn,desktopPermission=allow.IsOn,
+                    userRequest=request,step,observation,screenPermission=share.IsOn,desktopMode=Mode.ToString(),
+                    screen=screen?.Bounds,
                     window=view?.Description,controls=view?.Controls.Select(c=>c.Describe())
                 });
-                aiStatus.Text=$"Codex • step {step}"+(sentImage?" • screen shared":"");
+                aiStatus.Text=$"Codex • step {step}"+(screen!=null?" • screen shared":"");
                 var proposal=await client.Ask(thread,prompt,image,phrase=>{
                     token.ThrowIfCancellationRequested();
                     response.Text+=phrase;
@@ -227,18 +309,35 @@ sealed partial class Assistant
                     if(view==null) throw new InvalidOperationException("No current control list. Enable screen sharing and retry.");
                     item=view.Find(proposal.Target);
                 }
-                if(proposal.Action=="point") {
-                    await Task.Run(()=>WindowsTools.Validate(view!,item!,token),token);
+                if(proposal.Action is "point" or "pointVisual") {
+                    int x,y;
+                    if (item!=null) {
+                        await Task.Run(()=>WindowsTools.Validate(view!,item,token),token);
+                        (x,y)=(item.X,item.Y);
+                    } else {
+                        if (screen==null || Stopwatch.GetElapsedTime(screen.CapturedAt)>TimeSpan.FromSeconds(30) ||
+                            MonitorFromWindow(target,2)!=screen.Display || DisplayBounds(screen.Display)!=screen.Bounds) {
+                            observation="Screenshot is absent or stale. Inspect again before pointing.";
+                            inspect=true;
+                            continue;
+                        }
+                        var (horizontal,vertical)=Proposal.ImagePoint(proposal.Value);
+                        (x,y)=screen.Bounds.Target(horizontal,vertical);
+                    }
                     token.ThrowIfCancellationRequested();
-                    if(!ring.IsEnabled) throw new InvalidOperationException("Ring unavailable");
-                    pin=new System.Drawing.Point(item!.X,item.Y);
-                    ring.IsOn=true;
-                    observation="VERIFIED highlighted "+item.Name+". Finish with an answer.";
+                    if (!WindowsTools.VisiblePoint(target,x,y)) throw new InvalidOperationException("The target is covered. Bring its window into view and try again.");
+                    if(!ShowPin(x,y)) throw new InvalidOperationException("Click-through highlight unavailable.");
+                    observation="VERIFIED displayed a highlight at the requested point. Finish with an answer.";
                     aiStatus.Text=observation;
                     continue;
                 }
-                if(!allow.IsOn) throw new InvalidOperationException("Enable desktop proposals in AI settings to continue.");
-                if(proposal.Action=="open") WindowsTools.Program(proposal.Value);
+                if(proposal.Action=="wait") {
+                    await Task.Run(()=>WindowsTools.WaitForTitle(target,proposal.Value,token),token);
+                    observation="VERIFIED target title condition.";
+                    view=null;
+                    continue;
+                }
+                if(proposal.Action is "open" or "switch") WindowsTools.Program(proposal.Value);
                 // Inspect the target locally for approval without sharing its labels.
                 WindowView? localChrome=null;
                 if(proposal.Action=="newTab" && target!=0) {
@@ -265,6 +364,7 @@ sealed partial class Assistant
                             return (h,WindowsTools.Inspect(h,token));
                         case "search": await WindowsTools.Search(blank!,proposal.Value,token); break;
                         case "open": return (await WindowsTools.Open(proposal.Value,token),(WindowView?)null);
+                        case "switch": return (await WindowsTools.Switch(proposal.Value,token),(WindowView?)null);
                         default: await WindowsTools.Act(view!,item!,proposal,token); break;
                     }
                     return (target,(WindowView?)null);
@@ -284,6 +384,7 @@ sealed partial class Assistant
             queue.Writer.TryComplete();
             try { await playback; } catch(Exception) { /* Already reported or cancelled. */ }
             if(agent==source) agent=null;
+            if(!closed) ask.IsEnabled=true;
         }
     }
 }

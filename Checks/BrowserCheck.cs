@@ -44,7 +44,10 @@ static class BrowserCheck
                 throw new InvalidOperationException("Chrome did not focus the test form");
             ControlRef Target(WindowView v,string name,int kind) => v.Controls.FirstOrDefault(x=>x.Name==name && x.Kind==kind)
                 ?? throw new Exception($"Missing {name} among {v.Controls.Count} controls");
-            var close=Target(initial,"Close",50000);
+            if(await WindowsTools.Switch("chrome",token)!=hwnd) throw new Exception("Wrong Chrome window");
+            Console.WriteLine("Switched to isolated Chrome");
+            var close=initial.Controls.FirstOrDefault(c=>c.Kind==50000 && c.Name=="Close" && c.Parent=="window title bar")
+                ?? Target(initial,"Close",50000);
             WindowsTools.Validate(initial,close,token);
             Console.WriteLine($"Verified Chrome Close at {close.X},{close.Y}");
             var field=Target(initial,"Test field",50004);

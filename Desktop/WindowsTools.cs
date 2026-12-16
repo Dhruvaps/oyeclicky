@@ -4,9 +4,9 @@ using System.Runtime.InteropServices;
 using System.Text;
 using OyeClicky;
 
-internal sealed record ControlRef(int Id,string Name,int Kind,string Identity,int X,int Y,int Width,int Height)
+internal sealed record ControlRef(int Id,string Name,int Kind,string Identity,int X,int Y,int Width,int Height,string Parent)
 {
-    public object Describe() => new {id=Id,label=Name,role=Kind switch {
+    public object Describe() => new {id=Id,label=Name,parent=Parent,role=Kind switch {
         50000=>"button",50004=>"edit",50019=>"tab",50030=>"document",50037=>"title bar",50033=>"pane",_=>Kind.ToString()
     },center=new[]{X,Y}};
 }
@@ -32,15 +32,32 @@ internal static class WindowsTools
         [FieldOffset(10)] public ushort code;
         [FieldOffset(12)] public uint flags;
     }
+    [DllImport("user32")] static extern bool EnumWindows(WindowCallback callback,nint parameter);
+    delegate bool WindowCallback(nint window,nint parameter);
+    [DllImport("user32")] static extern bool IsWindowVisible(nint window);
+    [DllImport("user32")] static extern nint GetAncestor(nint window,uint flags);
+    [DllImport("user32")] static extern nint WindowFromPoint(System.Drawing.Point point);
+    [DllImport("user32",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int GetClassNameW(nint window,StringBuilder value,int capacity);
+
+    internal static bool VisiblePoint(nint window, int x, int y) =>
+        GetAncestor(WindowFromPoint(new(x,y)),2)==window;
+
+    static string WindowClass(nint window)
+    {
+        var value=new StringBuilder(128);
+        GetClassNameW(window,value,value.Capacity);
+        return value.ToString();
+    }
+
     static IUIAutomation Client() => new CUIAutomation();
-    static string Name(nint hwnd) {
+    internal static string Name(nint hwnd) {
         var b=new StringBuilder(256);
         GetWindowTextW(hwnd,b,b.Capacity);
         return b.ToString();
     }
     static int Pid(nint h) { GetWindowThreadProcessId(h,out int pid); return pid; }
     static string Id(IUIAutomationElement e) => string.Join(".",e.GetRuntimeId());
-    static ControlRef? Describe(IUIAutomationElement e,int number)
+    static ControlRef? Describe(IUIAutomationElement e,int number,IUIAutomationTreeWalker walker)
     {
         if(e.CurrentIsPassword!=0 || e.CurrentIsOffscreen!=0 || e.CurrentIsEnabled==0) return null;
         int kind=e.CurrentControlType;
@@ -48,8 +65,11 @@ internal static class WindowsTools
         if(r.right<=r.left || r.bottom<=r.top) return null;
         string label=e.CurrentName??"";
         if(label.Length==0 && kind is not (50004 or 50030 or 50033)) return null;
+        var parent=walker.GetParentElement(e);
+        string container=parent?.CurrentControlType==50037?"window title bar":parent?.CurrentName??"";
+        if (container.Length>80) container=container[..80];
         return new(number,label[..Math.Min(100,label.Length)],kind,Id(e),
-            r.left+(r.right-r.left)/2,r.top+(r.bottom-r.top)/2,r.right-r.left,r.bottom-r.top);
+            r.left+(r.right-r.left)/2,r.top+(r.bottom-r.top)/2,r.right-r.left,r.bottom-r.top,container);
     }
     static IEnumerable<IUIAutomationElement> Elements(IUIAutomation ui,nint handle,CancellationToken token)
     {
@@ -73,8 +93,10 @@ internal static class WindowsTools
         if(pid<=0) throw new InvalidOperationException("Switch to the target app first.");
         using var process=Process.GetProcessById(pid);
         var controls=new List<ControlRef>();
-        foreach(var e in Elements(Client(),hwnd,token)) {
-            var item=Describe(e,controls.Count+1);
+        var client=Client();
+        var walker=client.ControlViewWalker;
+        foreach(var e in Elements(client,hwnd,token)) {
+            var item=Describe(e,controls.Count+1,walker);
             if(item!=null) controls.Add(item);
             if(controls.Count==160) break;
         }
@@ -88,8 +110,9 @@ internal static class WindowsTools
     static IUIAutomationElement Resolve(WindowView view,ControlRef item,CancellationToken token)
     {
         VerifyWindow(view);
-        var e=Elements(Client(),view.Handle,token).FirstOrDefault(x=>Id(x)==item.Identity);
-        if(e==null || Describe(e,item.Id)!=item) throw new InvalidOperationException("Target moved or changed.");
+        var client=Client();
+        var e=Elements(client,view.Handle,token).FirstOrDefault(x=>Id(x)==item.Identity);
+        if(e==null || Describe(e,item.Id,client.ControlViewWalker)!=item) throw new InvalidOperationException("Target moved or changed.");
         return e;
     }
     public static void Validate(WindowView view,ControlRef item,CancellationToken token) => Resolve(view,item,token);
@@ -113,8 +136,17 @@ internal static class WindowsTools
         RequireFocus(h,token);
         if(SendInput((uint)events.Length,events,40)!=events.Length) throw new IOException("Key input was blocked");
     }
+    public static Task WaitForTitle(nint window,string title,CancellationToken token)
+    {
+        if (window==0 || string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Window and title required");
+        int pid=Pid(window);
+        return Wait(()=>pid>0 && Pid(window)==pid && Name(window).Contains(title,StringComparison.OrdinalIgnoreCase),token);
+    }
+
     static async Task Wait(Func<bool> check,CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if(check()) return;
         for(int i=0;i<24;i++) {
             await Task.Delay(200,token);
             if(check()) return;
@@ -122,6 +154,7 @@ internal static class WindowsTools
         throw new InvalidOperationException("Outcome unverified. No automatic retry.");
     }
     public static string Program(string value) => value.ToLowerInvariant() switch {
+        "explorer"=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),
         "notepad"=>Path.Combine(Environment.SystemDirectory,"notepad.exe"),
         "calculator"=>Path.Combine(Environment.SystemDirectory,"calc.exe"),
         "chrome"=>new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,
@@ -138,15 +171,108 @@ internal static class WindowsTools
         nint handle=0;
         await Wait(()=>{
             handle=GetForegroundWindow();
-            if(Pid(handle)<=0) return false;
-            using var proc=Process.GetProcessById(Pid(handle));
-            return value.ToLowerInvariant() switch {
-                "calculator"=>proc.ProcessName is "CalculatorApp" or "Calculator",
-                _=>proc.ProcessName.Equals(value,StringComparison.OrdinalIgnoreCase)
-            };
+            return IsApp(handle,value);
         },token);
         return handle;
     }
+
+    static bool IsApp(nint window,string app)
+    {
+        var pid=Pid(window);
+        if (pid<=0 || !IsWindowVisible(window)) return false;
+        try {
+            using var process=Process.GetProcessById(pid);
+            return app.ToLowerInvariant() switch {
+                "calculator"=>process.ProcessName is "CalculatorApp" or "Calculator"
+                    || (process.ProcessName=="ApplicationFrameHost" && Name(window)=="Calculator"),
+                "explorer"=>process.ProcessName=="explorer" && WindowClass(window) is "CabinetWClass" or "ExploreWClass",
+                _=>process.ProcessName.Equals(app,StringComparison.OrdinalIgnoreCase)
+            };
+        } catch (ArgumentException) { return false; }
+    }
+
+    internal static nint FindApp(string app)
+    {
+        nint foreground=GetForegroundWindow();
+        if (IsApp(foreground,app)) return foreground;
+        nint found=0;
+        EnumWindows((window,_)=>{
+            if (!IsApp(window,app) || string.IsNullOrWhiteSpace(Name(window))) return true;
+            found=window;
+            return false;
+        },0);
+        return found;
+    }
+
+    public static async Task<nint> Switch(string app,CancellationToken token)
+    {
+        nint window=FindApp(app);
+        if (window==0) throw new InvalidOperationException($"No open {app} window. Open it first.");
+        await Focus(Inspect(window,token),token);
+        return window;
+    }
+
+    internal static async Task<string> RunRoutine(Routine routine,nint target,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        switch(routine.Action) {
+            case "open":
+                await Open(routine.App,token);
+                return $"Opened {routine.App}.";
+            case "switch":
+                await Switch(routine.App,token);
+                return $"Switched to {routine.App}.";
+            case "search":
+                nint chrome=FindApp("chrome");
+                var existing=chrome==0?null:Inspect(chrome,token);
+                nint tab=await NewTab(existing,token);
+                await Search(Inspect(tab,token),routine.Text,token);
+                return "Opened a new Chrome tab and verified the search results.";
+            case "type":
+                nint notepad=await Open("notepad",token);
+                var document=Inspect(notepad,token);
+                await Focus(document,token);
+                Keys(notepad,token,17,78); // Open a new document rather than replacing an existing one.
+                IUIAutomationElement? editor=null;
+                IUIAutomationTextPattern? content=null;
+                await Wait(()=>{
+                    RequireFocus(notepad,token);
+                    editor=Client().GetFocusedElement();
+                    if (editor.CurrentProcessId!=document.Pid || editor.CurrentIsPassword!=0 ||
+                        editor.CurrentControlType is not (50004 or 50030)) return false;
+                    content=editor.GetCurrentPattern(10014) as IUIAutomationTextPattern;
+                    return content!=null && string.IsNullOrWhiteSpace(content.DocumentRange.GetText(2));
+                },token);
+                TextInput(notepad,routine.Text,token);
+                await Wait(()=>{
+                    RequireFocus(notepad,token);
+                    return content!.DocumentRange.GetText(1024).TrimEnd('\r','\n')==routine.Text;
+                },token);
+                return "Typed and verified the text in a new Notepad document.";
+            case "scroll":
+                var view=Inspect(target,token);
+                await Focus(view,token);
+                foreach(var item in view.Controls.Where(c=>c.Kind is 50030 or 50033)) {
+                    var element=Resolve(view,item,token);
+                    if (element.GetCurrentPattern(10004) is not IUIAutomationScrollPattern scroll ||
+                        scroll.CurrentVerticallyScrollable==0) continue;
+                    await Act(view,item,new("scroll",item.Id,routine.Text,""),token);
+                    return $"Scrolled {routine.Text}.";
+                }
+                throw new InvalidOperationException("No accessible scrollable document in this window.");
+            default: throw new InvalidOperationException("Unsupported routine");
+        }
+    }
+
+    static void TextInput(nint window,string text,CancellationToken token)
+    {
+        var events=text.SelectMany(character=>new[]{
+            new Input{type=1,code=character,flags=4},new Input{type=1,code=character,flags=6}
+        }).ToArray();
+        RequireFocus(window,token);
+        if (SendInput((uint)events.Length,events,40)!=events.Length) throw new IOException("Text input was blocked");
+    }
+
     static int Tabs(WindowView view) => view.Controls.Count(x=>x.Kind==50019);
     static bool Blank(WindowView view) => view.App.Equals("chrome",StringComparison.OrdinalIgnoreCase)
         && view.Title.StartsWith("New Tab",StringComparison.OrdinalIgnoreCase);
@@ -169,18 +295,29 @@ internal static class WindowsTools
         await Focus(blank,token);
         string url=Proposal.SearchUrl(query);
         Keys(blank.Handle,token,17,76);
-        await Task.Delay(180,token);
         var ui=Client();
-        var address=ui.GetFocusedElement();
-        if(address.CurrentProcessId!=blank.Pid || address.CurrentControlType!=50004 ||
-            address.CurrentIsPassword!=0 || !address.CurrentName.Contains("address",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Cannot verify Chrome address bar");
-        var input=url.SelectMany(c=>new[]{new Input{type=1,code=c,flags=4},new Input{type=1,code=c,flags=6}}).ToArray();
-        RequireFocus(blank.Handle,token);
-        if(SendInput((uint)input.Length,input,40)!=input.Length) throw new IOException("Incomplete address");
-        await Task.Delay(180,token);
-        var pattern=(IUIAutomationValuePattern)address.GetCurrentPattern(10002);
-        if(address.CurrentHasKeyboardFocus==0 || pattern.CurrentValue!=url) throw new IOException("Address verification failed");
+        IUIAutomationElement? address=null;
+        await Wait(()=>{
+            RequireFocus(blank.Handle,token);
+            var focused=ui.GetFocusedElement();
+            if (focused.CurrentProcessId!=blank.Pid || focused.CurrentControlType!=50004 ||
+                focused.CurrentIsPassword!=0 || !focused.CurrentName.Contains("address",StringComparison.OrdinalIgnoreCase))
+                return false;
+            address=focused;
+            return true;
+        },token);
+        string addressId=Id(address!);
+        TextInput(blank.Handle,url,token);
+        bool AddressMatches()
+        {
+            RequireFocus(blank.Handle,token);
+            var focused=ui.GetFocusedElement();
+            if (Id(focused)!=addressId || focused.CurrentIsPassword!=0 ||
+                focused.GetCurrentPattern(10002) is not IUIAutomationValuePattern pattern) return false;
+            return Proposal.IsSearchAddress(pattern.CurrentValue,query);
+        }
+        await Wait(AddressMatches,token);
+        if (!AddressMatches()) throw new IOException("Address or focus changed before Enter");
         Keys(blank.Handle,token,13);
         await Wait(()=>{
             RequireFocus(blank.Handle,token);

@@ -13,3 +13,11 @@ The local Codex profile holds session data. OyeClicky retains the current thread
 A cancellable turn owns bounded audio queues, and partial transcripts. WASAPI feeds Silero and streaming Zipformer. Only committed provider text goes to chunked Kokoro playback. A new turn cancels generation and flushes playback. Measure echo suppression before enabling hands-free use.
 
 Keep capture and UI Automation local by default. Treat model tool requests as proposals. A local executor must check consent, revalidate target identity and verify postconditions before advancing. Application-owned SQLite history and Credential Manager integration remain future work.
+
+## Local commands and guidance
+
+A bounded parser recognizes explicit app launches, switching, scrolling, Chrome searches and opening a blank Notepad document to type. Guide provides visual guidance, Review asks before a change, and Assisted Drive executes these locally parsed requests directly. Other proposed changes still require review. Each step checks its own result before reporting success.
+
+A push-to-talk submission waits for both a finalized transcript and key release. The transcript stays visible, and the turn can be consumed only once. Local Stop and the emergency hotkey cancel pending work. Speech names remain as recognized so an ambiguous app or control can be resolved against current desktop context.
+
+Guidance shows a timed highlight with cursor tracking off. UI Automation proposals use current control IDs, bounds and parent labels. A screenshot-only proposal supplies fractions across the captured monitor. OyeClicky checks its age, monitor geometry and target visibility before mapping the point to desktop pixels. Duplicate snapshots within a request reuse the image already sent to Codex.
