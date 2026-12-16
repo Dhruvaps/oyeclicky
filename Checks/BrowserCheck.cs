@@ -62,6 +62,9 @@ static class BrowserCheck
             var document=changed.Controls.First(x=>x.Kind==50030);
             await WindowsTools.Act(changed,document,new Proposal("scroll",document.Id,"down",""),token);
             Console.WriteLine("UIA scroll verified");
+            string scrolled=await WindowsTools.RunRoutine(Routine.Parse("Scroll down")!,hwnd,token);
+            if(scrolled!="Scrolled down.") throw new Exception("Local scrolling outcome unverified");
+            Console.WriteLine("Verified local scroll command");
             var opened=await WindowsTools.NewTab(Inspect(),token);
             if(opened!=hwnd) throw new Exception("Unexpected window");
             Console.WriteLine("New Chrome tab verified");

@@ -18,7 +18,15 @@ static class DesktopCheck
 
         await Check("Open Windows File Explorer");
         if (calculatorInstalled) await Check("Open Calculator");
-        else Console.WriteLine("Calculator skipped: Windows Calculator AppX package is absent");
+        else {
+            Console.WriteLine("Calculator skipped: Windows Calculator AppX package is absent");
+            try {
+                await Check("Switch to Calculator");
+                throw new Exception("Switch unexpectedly succeeded without a Calculator window");
+            } catch(InvalidOperationException ex) when(ex.Message.Contains("No open calculator window")) {
+                Console.WriteLine("Missing window recovery verified");
+            }
+        }
         await Check("Open Notepad and type Hello Dhruva.");
         Console.WriteLine("Desktop routines verified");
     }
