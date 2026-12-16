@@ -1,5 +1,9 @@
 # OyeClicky status
 
+## Laptop baseline at 4d4cad9
+
+The user confirmed real microphone recognition of “Search for cars on new tab in Chrome” on Windows. Reported CPU was 0.2% and RAM was 326.9 MiB. This was a spot reading during validation. Recognition did not establish browser execution. Preserve the earlier user-confirmed cursor tracking, click-through and toggle-off behavior.
+
 ## Current Windows test build
 
 [Run 49703278188](https://github.com/Dhruvaps/oyeclicky/actions/runs/49703278188) passed at 4d4cad9. [Download the unsigned x64 ZIP](https://github.com/Dhruvaps/oyeclicky/actions/runs/49703278188/artifacts/16956846405) and follow [WINDOWS.md](WINDOWS.md) for local speech setup. SHA-256 `ebd9473ed9facc7e6e0849d4d54ded34ad9f83a1b6763d774b9389d43fc6830a`.
