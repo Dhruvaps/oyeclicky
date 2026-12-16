@@ -40,6 +40,7 @@ try {
         $directory = Join-Path $packages $entry.Value.path
         if (!(Test-Path $directory)) { throw "Missing $directory" }
         Write-Output $entry.Name
+        if ($id -eq 'Microsoft.WindowsAppSDK.WinUI') { $winui = $directory }
         if ($id -eq 'Microsoft.Windows.SDK.BuildTools') {
             $pri = Get-ChildItem $directory -Recurse -Filter makepri.exe |
                 Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
@@ -56,6 +57,10 @@ try {
     $out = Join-Path $PWD "artifacts\win-x64"
     dotnet publish Desktop/Desktop.csproj -c Release --no-restore -o $out
     if ($LASTEXITCODE) { throw 'Publish failed' }
+    $controls = 'Microsoft.UI.Xaml.Controls.pri'
+    if (!(Test-Path "$out/$controls")) {
+        Copy-Item "$winui/runtimes-framework/win-x64/native/$controls" $out
+    }
     $index = dotnet msbuild Desktop/Desktop.csproj -p:Configuration=Release -getProperty:ProjectPriFileName
     if ($LASTEXITCODE -or !$index -or $index -notlike '*.pri') { throw 'Cannot determine project PRI name' }
     $source = dotnet msbuild Desktop/Desktop.csproj -p:Configuration=Release -getProperty:ProjectPriFullPath
