@@ -13,6 +13,8 @@ sealed partial class Assistant
         } catch (IOException) {}
     }
 
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetCursorPos(int x,int y);
+
     // A dedicated run on an ephemeral hosted runner. Never persist screen content.
     async void Probe(ToggleSwitch toggle, bool excluded, bool stopKey, bool talkKey)
     {
@@ -46,7 +48,16 @@ sealed partial class Assistant
             toggle.IsOn=true;
             var start=totalUpdates;
             clock.Restart();
-            await Task.Delay(3000);
+            if(Native.GetCursorPos(out var original)) {
+                var area=DisplayBounds(MonitorFromPoint(original,2));
+                try {
+                    for(int i=0;i<180;i++) {
+                        int x=area.Left+area.Width/4+(i%(Math.Max(1,area.Width/2)));
+                        SetCursorPos(x,area.Top+area.Height/2);
+                        await Task.Delay(16);
+                    }
+                } finally { SetCursorPos(original.X,original.Y); }
+            } else await Task.Delay(3000);
             Log($"overlay {(totalUpdates-start)/clock.Elapsed.TotalSeconds:F1} updates/s, exclusion set {excluded}");
             if (!excluded || !Native.GetCursorPos(out var point)) return;
             var display=MonitorFromPoint(point,2);

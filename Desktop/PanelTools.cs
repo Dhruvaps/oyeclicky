@@ -109,6 +109,15 @@ sealed partial class Assistant
             held=false; release.Stop(); DisableHandsFree(); capture?.Cancel(); CancelAgent(); HaltAudio();
             toggle.IsOn=false; preview.Source=null; info.Text="Stopped"; speech.Text="";
         }
+        var tray=new TrayIntegration(hwnd,()=>{window.AppWindow.Show(); window.Activate();},window.Close);
+        var hide=new Button{Content="Hide to system tray"};
+        hide.Click+=(_,_)=>{
+            if(!tray.Install()) { info.Text="The Windows system tray is unavailable."; return; }
+            Stop();
+            window.AppWindow.Hide();
+        };
+        diagnostics.Children.Add(hide);
+        diagnostics.Children.Add(TrayIntegration.StartupControl(info));
         SetupCompanion(stack,toggle,Stop,excluded);
         stop.Click += (_,_) => Stop();
         release.Tick += (_,_) => {
@@ -117,6 +126,7 @@ sealed partial class Assistant
             }
         };
         hook = (h,msg,wp,lp,id,data) => {
+            if (tray.Handle(msg,lp)) return 0;
             if (msg != 0x312 || (wp!=1 && wp!=2)) return DefSubclassProc(h,msg,wp,lp);
             if (wp==1) Stop();
             else if (!held && key!=0 && GetAsyncKeyState(key)<0) {
@@ -125,7 +135,9 @@ sealed partial class Assistant
             return 0;
         };
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OyeClicky","ptt.txt");
-        bool ready = SetWindowSubclass(hwnd,hook,1,0) && RegisterHotKey(hwnd,1,0x4003,0x1B);
+        bool subclassed=SetWindowSubclass(hwnd,hook,1,0);
+        hide.IsEnabled=subclassed;
+        bool ready = subclassed && RegisterHotKey(hwnd,1,0x4003,0x1B);
         void Bind() {
             if (!ready) { hot.Text="Emergency shortcut unavailable. PTT disabled."; return; }
             if (held) return;
@@ -173,6 +185,7 @@ sealed partial class Assistant
             agent?.Cancel();
             HaltAudio();
             process.Dispose();
+            tray.Dispose();
             UnregisterHotKey(hwnd,1);
             UnregisterHotKey(hwnd,2);
             RemoveWindowSubclass(hwnd,hook,1);

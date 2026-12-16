@@ -82,4 +82,16 @@ try {
     dotnet run --project Checks -c Release --no-build -- --protocol "$codex/codex-x86_64-pc-windows-msvc.exe" $profileDir
     if ($LASTEXITCODE) { throw 'Codex protocol failed' }
     Copy-Item "$PSScriptRoot/setup-voice.ps1" $out -Force
+    Copy-Item "$PSScriptRoot/install-windows.ps1" $out -Force
+    if ($CI) {
+        $installRoot = Join-Path $env:RUNNER_TEMP ("OyeClicky-install-" + [guid]::NewGuid().ToString('N'))
+        $links = Join-Path $installRoot 'Shortcuts'
+        $first = & "$out/install-windows.ps1" -InstallRoot $installRoot -ShortcutDirectory $links
+        $next = & "$out/install-windows.ps1" -InstallRoot $installRoot -ShortcutDirectory $links
+        $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $links 'OyeClicky.lnk'))
+        if ($first -ne $next -or $shortcut.TargetPath -ne $first -or !(Test-Path -LiteralPath $first -PathType Leaf)) {
+            throw 'Per-user Windows installer verification failed.'
+        }
+        Write-Output 'Per-user installer, repeat install and shortcut checks passed'
+    }
 } finally { Pop-Location }

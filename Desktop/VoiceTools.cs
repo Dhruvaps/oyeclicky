@@ -43,7 +43,7 @@ sealed partial class Assistant
 
     ToggleSwitch HandsFreeControl()
     {
-        handsFree=new ToggleSwitch {Header="Hands-free microphone (local listening between requests)"};
+        handsFree=new ToggleSwitch {Header="Hands-free (automatically submit recognized commands)"};
         handsFreeTimer=new Microsoft.UI.Xaml.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(200)};
         handsFreeTimer.Tick+=(_,_)=>{
             if(closed || handsFree?.IsOn!=true || held || turn!=null || agent!=null ||

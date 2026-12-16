@@ -27,11 +27,11 @@ public sealed record ActionEvidence(Proposal Proposal, DesktopTarget Target,
 /// <summary>Authorizes one request on a verified desktop scope. Calling code obtains evidence from Windows, not Codex.</summary>
 public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopTarget? initial, CancellationToken token) : IDisposable
 {
-    static readonly Regex Verb = new(@"\b(open|launch|start|switch|activate|focus|bring|click|tap|press|type|enter|write|fill|scroll|move|drag|navigate|browse|go to|search|calculate|compute|expand|collapse|select|pick|choose|use|play|pause|stop|sort|filter|change|copy)\b",
+    static readonly Regex Verb = new(@"\b(open|launch|start|switch|activate|focus|bring|click|tap|press|type|enter|write|fill|scroll|move|drag|navigate|browse|go to|search|calculate|compute|expand|collapse|select|pick|choose|use|play|pause|stop|sort|filter|change|copy|edit|create)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     static readonly Regex Intent = new(@"^\s*(?:(?:please|now|then)\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:" + Verb.ToString() + ")",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
-    static readonly Regex Sensitive = new(@"\b(delete|remove|erase|wipe|reset|format|overwrite|replace all|discard|empty (the )?recycle bin|uninstall|install|disable|grant|permissions?|administrator|elevat\w*|uac|security|firewall|antivirus|bitlocker|registry|powershell|command prompt|terminal|credentials?|pass\s?word|passkey|pin code|sign[ -]?in|log[ -]?in|oauth|verify identity|2fa|mfa|one[- ]time code|api key|secret|private key|send|submit|publish|post|share|invite|upload|synchroniz\w*|transfer|payment|pay|buy|purchase|checkout|place order|confirm order|subscribe|book|accept terms|agree|bank|wallet|pin|restore|shutdown|shut down|restart|kill|deploy|production)\b",
+    static readonly Regex Sensitive = new(@"\b(delete|remove|erase|wipe|reset|format|overwrite|replace all|discard|empty (the )?recycle bin|uninstall|install|disable|grant|permissions?|administrator|elevat\w*|uac|security|firewall|antivirus|bitlocker|registry|powershell|command prompt|terminal|credentials?|pass\s?word|passkey|social security|credit card|account number|pin code|sign[ -]?in|log[ -]?in|oauth|verify identity|2fa|mfa|one[- ]time code|api key|secret|private key|send|submit|publish|post|share|invite|upload|synchroniz\w*|transfer|payment|pay|buy|purchase|checkout|place order|confirm order|subscribe|book|accept terms|agree|bank|wallet|pin|restore|shutdown|shut down|restart|kill|deploy|production)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     static readonly Regex Ambiguous = new(@"^\s*(ok|yes|continue|confirm|allow|apply|save|done|next|finish|run|execute|close|cancel)\s*[.!…]?\s*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -45,6 +45,9 @@ public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopT
     readonly bool explicitTask = Intent.IsMatch(request) && !Regex.IsMatch(request, @"^\s*(?:please\s+)?(?:do not|don't|never)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     readonly bool sensitiveRequest = Sensitive.IsMatch(request);
+    readonly bool inputRequested=Regex.IsMatch(request,
+        @"\b(type|enter|write|fill|edit|compose|draft|search|look up|find|calculate|compute|create)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     readonly bool requestNamesInitial = initial?.MatchesRequest(request)==true;
     readonly bool potentialOtherTarget = initial!=null && !initial.MatchesRequest(request) && Regex.IsMatch(request,
         @"\b(?:open|launch|start|switch to)\b",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -53,6 +56,7 @@ public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopT
     bool revoked;
     bool scopeChanged;
     bool changedWithinApp;
+    public int Revision { get; private set; }
 
     public TaskPermission Evaluate(ActionEvidence evidence)
     {
@@ -62,6 +66,7 @@ public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopT
             (target.IsWindow && !grounded)) return TaskPermission.Denied;
         if (observed is { } prior && !prior.SameScope(target)) {
             approved=null;
+            Revision++;
             scopeChanged=true;
             changedWithinApp=SameApp(prior.App,target.App);
         }
@@ -70,7 +75,7 @@ public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopT
 
         if (approved?.SameScope(target)==true) return TaskPermission.Authorized;
         if (!target.IsWindow && action.Action is not ("open" or "newTab")) return TaskPermission.Denied;
-        if (explicitTask) {
+        if (explicitTask && (action.Action!="type" || inputRequested)) {
             if (target.MatchesRequest(request) && (!changedWithinApp ||
                 (target.Site==null && new WindowLabel(0,"",target.Title).IsNamedIn(request)) ||
                 target.Site is {Length:>0} site && request.Contains(site,StringComparison.OrdinalIgnoreCase)))
@@ -88,6 +93,7 @@ public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopT
         if (sensitiveRequest || Sensitive.IsMatch(target.Title) || Sensitive.IsMatch(control) ||
             Sensitive.IsMatch(container) || Sensitive.IsMatch(destination) ||
             (action.Action=="type" && Sensitive.IsMatch(action.Value))) return true;
+        if (action.Action=="drag" && target.App.Equals("explorer",StringComparison.OrdinalIgnoreCase)) return true;
         if (action.Action=="key" && !NavigationKeys.Contains(action.Value)) return true;
         if (action.Action is "click" or "doubleClick" or "drag") {
             if (string.IsNullOrWhiteSpace(control) || Ambiguous.IsMatch(control)) return true;

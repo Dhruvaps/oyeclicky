@@ -16,6 +16,8 @@ sealed partial class Assistant
     static string SessionFile => Path.Combine(home,"thread.txt");
     CancellationTokenSource? agent;
     System.Drawing.Point? pin;
+    long pinStarted;
+    string? pinLabel;
     Action? updatePointer;
     DispatcherTimer? pinLifetime;
     DesktopMode Mode => (DesktopMode)Math.Max(0,mode.SelectedIndex);
@@ -52,13 +54,17 @@ sealed partial class Assistant
         pinLifetime?.Stop();
         if(pin==null) return;
         pin=null;
+        pinLabel=null;
         updatePointer?.Invoke();
     }
 
-    bool ShowPin(int x,int y)
+    bool ShowPin(int x,int y,string? label=null)
     {
         if (!ring.IsEnabled) return false;
         pin=new(x,y);
+        pinStarted=Stopwatch.GetTimestamp();
+        pinLabel=label;
+        timer.Start();
         updatePointer?.Invoke();
         if(pin==null) return false;
         pinLifetime??=new DispatcherTimer{Interval=TimeSpan.FromSeconds(8)};
@@ -96,6 +102,11 @@ sealed partial class Assistant
                 File.WriteAllText(VoicePreference,voiceAsk.IsOn?"enabled":"disabled");
             } catch(IOException) { aiStatus.Text="Could not save voice preference"; }
         };
+        var floating=new CheckBox{Content="Keep the companion above other windows"};
+        floating.Click+=(_,_)=>{
+            if(panel?.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
+                presenter.IsAlwaysOnTop=floating.IsChecked==true;
+        };
         var theme=new ComboBox{Header="Theme",ItemsSource=new[]{"System","Light","Dark"},SelectedIndex=0};
         string themePath=Path.Combine(home,"theme.txt");
         try {
@@ -118,7 +129,7 @@ sealed partial class Assistant
         usageText=new TextBlock{Text="No Codex usage reported for this chat yet",TextWrapping=TextWrapping.Wrap};
         var settings=new StackPanel {Spacing=6,Children={
             new TextBlock{Text="Codex stores threads locally. Shared images include the entire target monitor. Account limits apply.",TextWrapping=TextWrapping.Wrap},
-            share,mode,speak,voiceAsk,HandsFreeControl(),theme,DiagnosticsControls()}};
+            share,mode,speak,voiceAsk,HandsFreeControl(),floating,theme,DiagnosticsControls()}};
         int at=stack.Children.IndexOf(readback)+1;
         foreach(var control in new UIElement[]{
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={ask,fresh}},
@@ -261,7 +272,9 @@ sealed partial class Assistant
         string request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        int revision=authorization.Revision;
         TaskPermission permission=authorization.Evaluate(evidence);
+        if(revision!=authorization.Revision) LogEvent(JournalEvent.AuthorizationRevoked,detail:authorization.Revision);
         int operation=DiagnosticJournal.Operation(evidence.Proposal.Action);
         LogEvent(JournalEvent.AuthorizationDecision,detail:operation,extra:(int)permission);
         switch(permission) {
@@ -531,7 +544,7 @@ sealed partial class Assistant
                     token.ThrowIfCancellationRequested();
                     if (!WindowsTools.VisiblePoint(target,x,y))
                         throw new InvalidOperationException("The element is behind another window or on a different display. Select the visible window and try again.");
-                    if(!ShowPin(x,y)) throw new InvalidOperationException("Click-through highlight unavailable.");
+                    if(!ShowPin(x,y,item?.Name)) throw new InvalidOperationException("Click-through highlight unavailable.");
                     previousPoint=item;
                     previousPointWindow=target;
                     lastHighlight=item!=null && view!=null?(target,view.Pid,item,Stopwatch.GetTimestamp()):null;

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -9,7 +10,7 @@ using static Native;
 sealed partial class Assistant : Application
 {
     Window? panel, marker;
-    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(32) };
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
 
     [STAThread]
     static void Main()
@@ -62,16 +63,36 @@ sealed partial class Assistant : Application
             status.Text = "Click-through unavailable";
         }
         int previous = 0;
+        System.Drawing.Point? previousPoint=null;
+        long lastDpiCheck=0;
+        long? lastPulse=null;
         updatePointer = () => {
             if (pin is not { } p && (!toggle.IsOn || !GetCursorPos(out p))) {
                 timer.Stop();
+                previousPoint=null;
                 marker.AppWindow.Hide();
                 status.Text = "Pointer off";
                 return;
             }
+            if(pin!=null && Stopwatch.GetElapsedTime(pinStarted)<TimeSpan.FromMilliseconds(480)) {
+                var progress=Stopwatch.GetElapsedTime(pinStarted).TotalMilliseconds/480;
+                SetLayeredWindowAttributes(handle,0,(byte)(170+75*Math.Sin(progress*Math.PI)),2);
+                lastPulse=pinStarted;
+            } else if(lastPulse!=null) {
+                SetLayeredWindowAttributes(handle,0,230,2);
+                lastPulse=null;
+                if(pin!=null && !toggle.IsOn) timer.Stop();
+            }
+            if (previousPoint==p && marker.AppWindow.IsVisible &&
+                Stopwatch.GetElapsedTime(lastDpiCheck)<TimeSpan.FromSeconds(1)) return;
+            lastDpiCheck=Stopwatch.GetTimestamp();
             if (GetDpiForMonitor(MonitorFromPoint(p,2),0,out var dpi,out _) != 0) dpi = GetDpiForWindow(handle);
             var size = MonitorBounds.Pixels(48, dpi == 0 ? 96u : dpi);
-            marker.AppWindow.MoveAndResize(new(p.X-size/2, p.Y-size/2, size, size));
+            if(previousPoint!=p || size!=previous || !marker.AppWindow.IsVisible) {
+                marker.AppWindow.MoveAndResize(new(p.X-size/2,p.Y-size/2,size,size));
+                previousPoint=p;
+                updates++; totalUpdates++;
+            }
             if (size != previous) {
                 if (!Ring(handle, size)) {
                     pin=null;
@@ -84,15 +105,14 @@ sealed partial class Assistant : Application
                 previous = size;
             }
             if (!marker.AppWindow.IsVisible) marker.AppWindow.Show(false);
-            updates++; totalUpdates++;
-            status.Text = pin!=null ? "AI guidance • stop to clear" : $"X {p.X}   Y {p.Y}   DPI {dpi}";
+            status.Text = pin!=null ? pinLabel ?? "AI guidance • stop to clear" : $"X {p.X}   Y {p.Y}   DPI {dpi}";
         };
         toggle.Toggled += (_, _) => {
             if (toggle.IsOn) timer.Start();
             else timer.Stop();
             updatePointer();
         };
-        timer.Tick += (_, _) => { if(pin==null) updatePointer(); };
+        timer.Tick += (_, _) => updatePointer();
         Tools(panel, handle, toggle, stack,status);
         panel.Closed += (_, _) => { timer.Stop(); marker.Close(); };
         panel.Activate();

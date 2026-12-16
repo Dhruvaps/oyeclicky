@@ -100,7 +100,9 @@ var tests = new (string Name, Func<bool> Run)[] {
             auth.Evaluate(new(new("key",0,"Ctrl+F",""),target,Grounded:true))==TaskPermission.Authorized &&
             auth.Evaluate(new(new("click",2,"",""),target,"Send message","Dialog",Grounded:true))==TaskPermission.ConfirmAction &&
             auth.Evaluate(new(new("key",0,"Enter",""),target,Grounded:true))==TaskPermission.ConfirmAction &&
-            auth.Evaluate(new(new("click",2,"",""),target,"Delete file","Files",Grounded:true))==TaskPermission.ConfirmAction;
+            auth.Evaluate(new(new("click",2,"",""),target,"Delete file","Files",Grounded:true))==TaskPermission.ConfirmAction &&
+            new TaskAuthorization(DesktopMode.AssistedDrive,"Scroll down",target,CancellationToken.None)
+                .Evaluate(new(new("type",2,"unrelated text",""),target,"Document",Grounded:true))==TaskPermission.GrantScope;
     }),
     ("single grant and revoke across browser scopes", () => {
         var page=new DesktopTarget(10,3,"chrome","Dashboard","https://example.test");
