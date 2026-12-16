@@ -20,3 +20,7 @@ The user launched the diagnostic on their laptop and confirmed smooth cursor tra
 ## Remaining checks
 
 Use Windows CI for MakePri and WINDOWS.md for interactive Windows 11 x64 checks. No speech, AI, capture, automated input, memory, installer or performance gates have passed. The desktop code currently implements only a cursor diagnostic.
+
+## Capture and controls milestone
+
+Managed compilation and 21 local checks passed. Added WGC snapshots, DXGI duplication on the matching output, rotation handling, per-monitor DPI lookup, marker exclusion, foreground process and title, global hold and stop keys, and live process metrics. The original ring rendering code remains in place. The earlier laptop confirmation applies only to the original build. New capture, exclusion, mixed DPI, hotkeys, latency and resource readings require interactive verification. Updates per second count ring position updates, not frames presented.

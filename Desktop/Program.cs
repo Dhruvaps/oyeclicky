@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using OyeClicky;
 using static Native;
 
-sealed class Assistant : Application
+sealed partial class Assistant : Application
 {
     Window? panel, marker;
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(32) };
@@ -27,7 +27,7 @@ sealed class Assistant : Application
     {
         var title = new Microsoft.Windows.ApplicationModel.Resources.ResourceLoader().GetString("PanelTitle");
         panel = new Window { Title = title };
-        panel.AppWindow.Resize(new(440, 260));
+        panel.AppWindow.Resize(new(510, 800));
         var cyan = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 64, 233, 255));
         var status = new TextBlock { Text = "Pointer off", Foreground = cyan };
         var toggle = new ToggleSwitch { Header = "Highlight cursor" };
@@ -65,7 +65,7 @@ sealed class Assistant : Application
                 status.Text = "Cursor unavailable";
                 return;
             }
-            var dpi = GetDpiForWindow(handle);
+            if (GetDpiForMonitor(MonitorFromPoint(p,2),0,out var dpi,out _) != 0) dpi = GetDpiForWindow(handle);
             var size = MonitorBounds.Pixels(48, dpi == 0 ? 96u : dpi);
             marker.AppWindow.MoveAndResize(new(p.X-size/2, p.Y-size/2, size, size));
             if (size != previous) {
@@ -77,8 +77,10 @@ sealed class Assistant : Application
                 previous = size;
             }
             if (!marker.AppWindow.IsVisible) marker.AppWindow.Show(false);
+            updates++;
             status.Text = $"X {p.X}   Y {p.Y}   DPI {dpi}";
         };
+        Tools(panel, handle, toggle);
         panel.Closed += (_, _) => { timer.Stop(); marker.Close(); };
         panel.Activate();
     }
