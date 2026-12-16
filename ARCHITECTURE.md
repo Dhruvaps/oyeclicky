@@ -29,8 +29,15 @@ The app-server thread ID is saved through atomic replacement. A missing rollout 
 
 The executor can discover and rank desktop windows, observe a window without activating it, or activate a validated window identity. UI Automation supplies the compact initial control context. A screenshot is captured on demand when accessible labels are insufficient or a request concerns visual content. Independent capture and accessibility inspection can run concurrently. Exact JPEG hashes deduplicate captures within a turn. A recent UI Automation highlight can ground a follow-up after control identity is resolved again.
 
-The procedure bounds the number of proposal steps and records a dispatch ledger so the same mutation against the same control is not sent twice within a request. Guide never mutates windows. Assisted Drive permits a model to propose routine opens, scoped scrolling and explicitly requested activation of a named window. Other actions, including clicks, typing, shortcuts, drag and model-proposed tabs or searches, require review. Desktop actions verify a relevant observed state change where Windows exposes one. Uncertain outcomes end the task.
+The procedure bounds the number of proposal steps and records a dispatch ledger so the same mutation against the same control is not sent twice within a request. Guide never mutates windows. Assisted Drive creates a fresh authorization for each user request. The host derives identity from the actual window handle, process, title, control and browser origin. Routine model steps can execute with authorization from the request or a single approved scope. Sensitive actions require their own confirmation. A scope ends when the target materially changes, the task finishes or either stop control cancels the request. Desktop actions verify a relevant observed state change where Windows exposes one. Uncertain outcomes end the task.
 
 ## Diagnostic journal
 
 Two bounded rotating JSONL files record typed events, timing, operation IDs, selected control types and HRESULTs. The journal API accepts numbers and known event types. Logs exclude screenshots, transcript text, titles, thread IDs and auth material. Diagnostic export can optionally include the last transcript retained in memory. The waveform shows microphone amplitude and updates only while recording.
+
+
+## Release candidate distribution
+
+The user-scope installer copies the packaged build into a versioned LocalAppData directory, verifies the copied executable hash and creates a Start menu shortcut. Older versions stay in place. The optional updater runs the installed script, checks official GitHub release metadata for a strictly newer asset, verifies its published digest and version, and stages it through the existing installer. The running process remains in place until the user relaunches it. Startup and automatic staging are independent opt-ins. Windows execution policy still applies.
+
+The cloud path listens for official app-server token events. The dashboard renders reported counters and indicates when no stats have arrived. Repeated accessibility and window lists are omitted if the same thread already received them. Recovery starts with the full context. Local Calculator routing verifies its own display and never queries Codex.

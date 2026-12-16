@@ -51,7 +51,7 @@ Extract all files including the codex subfolder. Reuse the existing local models
 - Type into the transcript field and press **Enter** or click **Ask Codex**. Reopen the app to continue the last saved thread. **New chat** starts a separate thread. Sign out disconnects this profile.
 - Under **AI settings and permissions**, enable **Speak answers** and optionally **Submit completed push-to-talk commands**. The app waits for both the final transcript and key release, and saves this preference locally. With submission off, check or edit the transcript and press Enter.
 - Enable sharing only for non-sensitive screens. Focus the target window before using push-to-talk. The app remembers the last external window for typed prompts. It sends a full monitor image and visible control labels when relevant. A model may request additional inspections. Keep the target visible and unobstructed.
-- Select **Guide** for answers and highlights. **Review** asks permission before changing an app. **Assisted Drive** runs commands such as “Open Windows File Explorer,” “Switch to Chrome,” “Scroll down,” “Search for cars in a new Chrome tab,” and “Open Notepad and type Hello Dhruva” locally. These use the same outcome checks as reviewed actions. Model-proposed opens, scrolls and named-window switches can run directly when they match the current request. Another action still requires **Allow once**. Desktop mode starts in Guide on every launch.
+- Select **Guide** for answers and highlights. **Review** asks permission before changing an app. **Assisted Drive** runs commands such as “Open Windows File Explorer,” “Switch to Chrome,” “Scroll down,” “Search for cars in a new Chrome tab,” and “Open Notepad and type Hello Dhruva” locally. These use the same outcome checks as reviewed actions. Routine model-planned actions within an authorized task can run without repeated approval. Sensitive actions still request confirmation. Desktop mode starts in Guide on every launch.
 - Keep **Highlight cursor** off to test the independent AI highlight. It clears after eight seconds or when you stop the task. For a target behind OyeClicky or another window, move the covering window away before requesting a highlight.
 
 ### Interactive acceptance checklist
@@ -70,3 +70,12 @@ Extract all files including the codex subfolder. Reuse the existing local models
 4. Close and reopen OyeClicky and send a follow-up in the existing Codex chat. Capture elapsed times on the ultrawide and a second monitor. Report any recovery message and whether it started a separate thread.
 
 Use **Export diagnostics** in **AI settings and permissions** after a failure. The rolling report excludes screenshots, conversation text and credentials. Select **Include last recognized transcript** only if that text is safe to share.
+
+
+## Release candidate and Calculator acceptance
+
+1. Extract the ZIP into a fresh directory. Launch the portable EXE or run .\install-windows.ps1 from that directory to create a per-user Start menu entry. Automatic staging is optional for an installed copy. Staging leaves the current copy running.
+2. Select **Assisted Drive**. Say or type “Open Calculator and calculate 245 × 36.” Check the displayed 8820, the verified answer, and the absence of individual approval dialogs. The command can also use “two hundred and forty-five times thirty-six.” Verify a more open-ended task separately to exercise Codex's dynamic planner.
+3. Retry Guide and Review. Guide leaves desktop controls unchanged. Review still confirms model-proposed changes. Try a sensitive action in a disposable test app and check that Assisted Drive asks before dispatch. Try spoken Stop with push-to-talk and Ctrl+Alt+Esc while an ordinary task is active.
+4. **Codex token usage** fills in after a connected app-server reports counters. Exact local Calculator commands leave the cloud figures unchanged. **Hands-free** is off by default and submits recognized commands while enabled. It closes the microphone during playback or a task. Use push-to-talk or the emergency shortcut to interrupt during those periods.
+5. Find **Hide to system tray** and the sign-in startup option under **Advanced diagnostics**. Hiding stops active listening and automation. Reopen from the tray icon. Use **Keep the companion above other windows** if you want a floating panel.

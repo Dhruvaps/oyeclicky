@@ -1,0 +1,63 @@
+name: Windows published update integration
+on:
+  workflow_dispatch:
+    inputs:
+      previous_run:
+        description: Successful older Windows x64 run
+        type: string
+        required: true
+      candidate_run:
+        description: Successful published candidate Windows x64 run
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  update:
+    runs-on: windows-2025
+    timeout-minutes: 9
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.previous_run }}
+          name: OyeClicky-win-x64
+          path: previous
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+          name: OyeClicky-win-x64
+          path: candidate
+      - name: Verify published update stages beside the running previous version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root = Join-Path $env:RUNNER_TEMP ('OyeClicky-update-check-' + [guid]::NewGuid().ToString('N'))
+          $old = & ./candidate/install-windows.ps1 -InstallRoot $root -PackageDirectory (Resolve-Path previous) -NoShortcut
+          $oldDir = Split-Path -Parent $old
+          $oldHash = (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash
+          Copy-Item -LiteralPath candidate/install-windows.ps1,candidate/update-windows.ps1 -Destination $oldDir -Force
+          $running = Start-Process -FilePath $old -WorkingDirectory $oldDir -PassThru
+          try {
+            $check = & "$oldDir/update-windows.ps1" -CheckOnly
+            if ($check -notmatch '^Update v.* is available\.$') { throw "The published update was not discovered. $check" }
+            $staged = & "$oldDir/update-windows.ps1"
+            if ($staged -notmatch '^Staged v') { throw "The published update was not staged. $staged" }
+            if ($running.HasExited -or (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash -ne $oldHash) {
+              throw 'Staging altered the running installation.'
+            }
+            $new = Get-ChildItem -LiteralPath $root -Directory |
+              Where-Object { $_.FullName -ne $oldDir } | Select-Object -First 1
+            $expected = (Get-FileHash -LiteralPath candidate/OyeClicky.exe -Algorithm SHA256).Hash
+            if (!$new -or (Get-FileHash -LiteralPath (Join-Path $new.FullName OyeClicky.exe) -Algorithm SHA256).Hash -ne $expected) {
+              throw 'Staged application did not match Windows CI.'
+            }
+            Write-Host "::notice::Verified official release discovery, digest, version and side-by-side staging"
+          } finally {
+            if (!$running.HasExited) {
+              $null = $running.CloseMainWindow()
+              if (!$running.WaitForExit(5000)) { $running.Kill() }
+            }
+          }
