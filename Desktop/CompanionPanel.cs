@@ -9,7 +9,7 @@ using Windows.Storage.Streams;
 
 sealed partial class Assistant
 {
-    static readonly string home=Path.Combine(Path.GetDirectoryName(models)!,"companion");
+    static string home => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OyeClicky","companion");
     static readonly string cli=Path.Combine(AppContext.BaseDirectory,"codex","codex-x86_64-pc-windows-msvc.exe");
     static string SessionFile => Path.Combine(home,"thread.txt");
     CancellationTokenSource? agent;

@@ -49,3 +49,8 @@ GitHub metadata for references only. farzaa/clicky, prasanthsasikumar/openclicky
 | org.k2fsa.sherpa.onnx.runtime.win-x86 | 1.13.8 | Apache-2.0 |
 
 Model files are separate downloads from k2-fsa/sherpa-onnx. The Kokoro archive includes Apache-2.0. Check [Kroko ASR terms](https://huggingface.co/Banafo/Kroko-ASR) before use. License access was blocked here. Review each model and bundled eSpeak data before redistribution. The setup script pins SHA-256 values.
+
+## Companion
+
+- Interop.UIAutomationClient 10.19041.0 (MIT, Roman) supplies Windows UI Automation COM interfaces.
+- OpenAI Codex CLI rust-v0.178.0 (Apache-2.0). The Windows build downloads the official x64 release, verifies SHA-256 and includes its license. The .NET integration speaks the app-server JSON-RPC protocol over stdio. No browser cookies or authentication files are imported.

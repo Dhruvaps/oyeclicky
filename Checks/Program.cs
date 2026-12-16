@@ -89,3 +89,4 @@ if(args is ["--protocol",var binary,var folder]) {
     if(await client.Connect()) throw new Exception("Unexpected authentication in isolated home");
     Console.WriteLine("Codex protocol checks passed");
 }
+if(args is ["--browser", ..]) await BrowserCheck.Run(args.ElementAtOrDefault(1));

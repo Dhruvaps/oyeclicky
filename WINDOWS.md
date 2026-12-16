@@ -40,6 +40,22 @@ The executable runs without the models. For speech, review [model terms](DEPENDE
 
 The script checks SHA-256 before extracting into `%LOCALAPPDATA%\OyeClicky\models`. It preserves existing model directories. Allow desktop microphone access in Windows privacy settings. Hold **Ctrl+Alt+V**, speak a full English sentence, then release. Check partial text during speech and the final transcript. Change the letter and click **Set Ctrl+Alt+letter** to rebind. The microphone uses the Windows default input. Long pauses can finish a turn early.
 
-Type two sentences into the transcript field or use recognized text. Click **Read aloud** and verify the default output plays both sentences. Hold PTT during playback to interrupt. Stop and close the app if a device is unavailable. This diagnostic reads supplied text locally and does not answer questions.
+Type two sentences into the transcript field or use recognized text. Click **Read aloud** and verify the default output plays both sentences. Hold PTT during playback to interrupt. Stop and close the app if a device is unavailable. Read aloud stays local. For model responses use the companion controls below.
 
 For a local model regression from the repository after setup run `dotnet run --project Checks -c Release -- --voice "$env:LOCALAPPDATA\OyeClicky\models"`.
+
+## AI companion
+
+Extract all files including the codex subfolder. Reuse the existing local models if already installed. Click **Sign in with ChatGPT** and complete the official browser flow. Codex uses your account's access and usage limits. Check plan limits before accepting paid usage. No API key is required for this path.
+
+- Type into the transcript field and press **Ask Codex**. Reopen the app to continue the last saved thread. **New chat** starts a separate thread. Sign out disconnects this profile.
+- Under **AI settings and permissions**, enable **Speak answers** and optionally **Send push-to-talk transcripts to Codex**. Without the second option, use Ask Codex after checking the transcript.
+- Enable sharing only for non-sensitive screens. Focus the target window before using push-to-talk. The app remembers the last external window for typed prompts. It sends a full monitor image and visible control labels when relevant. A model may request additional inspections. Keep the target visible and unobstructed.
+- Enabling desktop proposals allows per-action confirmations. Read each dialog before clicking **Allow once**. The app stops when it cannot revalidate a target or observe the outcome. Avoid repeating uncertain operations without checking the screen.
+
+### Interactive acceptance checklist
+
+1. With a distinctive, non-sensitive window visible, ask “What is currently on my screen?” Check that the spoken answer describes a detail unique to that window.
+2. Ask “Show me where the close button is.” Confirm the ring lands on the correct window control and no click occurs. Turn highlighting off to release it.
+3. With English Chrome installed, enable desktop proposals and ask “Search for cars in a new Chrome tab.” Approve the new tab and Google query separately. Verify a new tab, correct results and unchanged original tabs. Browser language, consent pages, inaccessible controls and network challenges can prevent confirmation.
+4. During a long reply hold the push-to-talk shortcut and say “Stop.” Verify playback and further actions stop. Repeat during a pending confirmation and test Ctrl+Alt+Esc without speaking.
