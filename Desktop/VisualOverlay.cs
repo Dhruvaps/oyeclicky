@@ -3,6 +3,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage.Streams;
 using Microsoft.UI.Xaml.Shapes;
 using OyeClicky;
 using System.Diagnostics;
@@ -23,10 +25,16 @@ internal sealed class VisualOverlay : IDisposable
     readonly List<(SceneObject Object,UIElement Element,Action<double>? Animate)> rendered=[];
     Window? window,inputWindow;
     Canvas? inputCanvas;
-    nint handle;
+    LayeredDrawingSurface? surface;
+    RenderTargetBitmap? renderTarget;
+    byte[]? buffer;
+    bool presenting,needsPresent;
+    int generation;
+    public string? PresentError {get;private set;}
     MonitorBounds bounds;
     long started;
-    bool ticking, paused, interactive, speechPending;
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? animation;
+    bool paused, interactive, speechPending;
     double pausedAt;
     uint serial;
     VisualScene scene=VisualScene.Empty;
@@ -40,8 +48,8 @@ internal sealed class VisualOverlay : IDisposable
     public string Text {get;set;}="Note";
     public double Thickness {get;set;}=4;
     public VisualScene Scene=>scene;
-    public bool Visible=>window?.AppWindow.IsVisible==true;
-    public nint Handle=>handle;
+    public bool Visible=>surface?.Visible==true;
+    public nint Handle=>surface?.Handle??0;
     public long Frames {get;private set;}
     public MonitorBounds Bounds=>bounds;
     public bool Excluded {get;private set;}
@@ -49,20 +57,20 @@ internal sealed class VisualOverlay : IDisposable
     void EnsureWindow()
     {
         if(window!=null) return;
-        var root=new Grid{Background=new SolidColorBrush(Key),Children={canvas}};
+        var root=new Grid{Background=Transparent,Children={canvas}};
+        surface=new LayeredDrawingSurface();
         window=new Window{Content=root,Title="OyeClicky annotations"};
         var presenter=OverlappedPresenter.CreateForContextMenu();
         presenter.SetBorderAndTitleBar(false,false);
         presenter.IsAlwaysOnTop=true;
         window.AppWindow.SetPresenter(presenter);
         window.AppWindow.IsShownInSwitchers=false;
-        handle=WinRT.Interop.WindowNative.GetWindowHandle(window);
-        Native.SetWindowLongPtrW(handle,-20,Native.GetWindowLongPtrW(handle,-20)|LayerStyles);
-        Excluded=SetWindowDisplayAffinity(handle,0x11);
-        if(!Excluded || !Native.SetLayeredWindowAttributes(handle,0x00030201,255,1) ||
-            (Native.GetWindowLongPtrW(handle,-20)&LayerStyles)!=LayerStyles) {
+        nint host=WinRT.Interop.WindowNative.GetWindowHandle(window);
+        Native.SetWindowLongPtrW(host,-20,Native.GetWindowLongPtrW(host,-20)|LayerStyles);
+        Excluded=SetWindowDisplayAffinity(host,0x11);
+        if(!Excluded || !Native.SetLayeredWindowAttributes(host,0,0,2)) {
             Dispose();
-            throw new InvalidOperationException("A click-through, capture-excluded drawing window is unavailable.");
+            throw new InvalidOperationException("A capture-excluded drawing host is unavailable.");
         }
         canvas.SizeChanged+=(_,_)=>Render();
     }
@@ -112,11 +120,15 @@ internal sealed class VisualOverlay : IDisposable
 
     void Place(MonitorBounds area)
     {
+        if(bounds!=area) {
+            surface?.Hide();
+            generation++;
+        }
         bounds=area;
         if(window==null) return;
         if(scene.Objects.Length==0 && guide==null && !interactive) { Hide(); return; }
         window.AppWindow.MoveAndResize(new(area.Left,area.Top,area.Width,area.Height));
-        if(!Visible) window.AppWindow.Show(false);
+        if(!window.AppWindow.IsVisible) window.AppWindow.Show(false);
         if(interactive && inputWindow!=null) {
             inputWindow.AppWindow.MoveAndResize(new(area.Left,area.Top,area.Width,area.Height));
             if(!inputWindow.AppWindow.IsVisible) inputWindow.AppWindow.Show(false);
@@ -178,6 +190,7 @@ internal sealed class VisualOverlay : IDisposable
         drawing=new(){Stroke=Brush(ColorHex),StrokeThickness=Thickness,Opacity=.8};
         drawing.Points.Add(PointAt(p));
         canvas.Children.Add(drawing);
+        RequestFrame();
         inputCanvas.CapturePointer(args.Pointer);
         args.Handled=true;
     }
@@ -197,6 +210,7 @@ internal sealed class VisualOverlay : IDisposable
             active[1]=p;
             drawing.Points[1]=PointAt(p);
         }
+        RequestFrame();
         args.Handled=true;
     }
 
@@ -354,6 +368,11 @@ internal sealed class VisualOverlay : IDisposable
     void Hide()
     {
         Tick(false);
+        generation++;
+        needsPresent=false;
+        surface?.Hide();
+        buffer=null;
+        renderTarget=null;
         CancelStroke();
         rendered.Clear();
         canvas.Children.Clear();
@@ -374,6 +393,8 @@ internal sealed class VisualOverlay : IDisposable
         inputWindow=null;
         window?.Close();
         window=null;
+        surface?.Dispose();
+        surface=null;
     }
 
     void Render()
@@ -547,17 +568,47 @@ internal sealed class VisualOverlay : IDisposable
             if(local>=0) update?.Invoke(local);
         }
         Tick(NeedsFrames(elapsed));
+        RequestFrame();
     }
 
     void Tick(bool enable)
     {
-        if(enable==ticking) return;
-        ticking=enable;
-        if(enable) CompositionTarget.Rendering+=OnFrame;
-        else CompositionTarget.Rendering-=OnFrame;
+        if(!enable) { animation?.Stop(); return; }
+        if(animation==null) {
+            animation=window!.DispatcherQueue.CreateTimer();
+            animation.Interval=TimeSpan.FromMilliseconds(1000d/60);
+            animation.Tick+=(_,_)=>Frame();
+        }
+        if(!animation.IsRunning) animation.Start();
     }
 
-    void OnFrame(object? sender,object args) { Frames++; Frame(); }
+    async void RequestFrame()
+    {
+        needsPresent=true;
+        if(presenting || surface==null || bounds.Width<1 || bounds.Height<1 || window?.AppWindow.IsVisible!=true) return;
+        presenting=true;
+        try {
+            while(needsPresent && window?.AppWindow.IsVisible==true) {
+                needsPresent=false;
+                int ticket=generation;
+                var area=bounds;
+                var renderer=renderTarget??=new();
+                await renderer.RenderAsync(canvas,area.Width,area.Height);
+                if(ticket!=generation || bounds!=area || window?.AppWindow.IsVisible!=true) continue;
+                using var reader=DataReader.FromBuffer(await renderer.GetPixelsAsync());
+                if(ticket!=generation || bounds!=area || window?.AppWindow.IsVisible!=true) continue;
+                int count=checked(area.Width*area.Height*4);
+                if(buffer?.Length!=count) buffer=new byte[count];
+                reader.ReadBytes(buffer);
+                surface.Present(area,buffer);
+                Frames++;
+            }
+        } catch(Exception ex) {
+            PresentError=ex.Message;
+            Tick(false);
+            surface?.Hide();
+        } finally { presenting=false; }
+    }
 
     [DllImport("user32")] static extern bool SetWindowDisplayAffinity(nint window,uint affinity);
 }

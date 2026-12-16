@@ -792,8 +792,16 @@ internal static class WindowsTools
                 if(scroll.CurrentVerticallyScrollable==0 || (up?start<=0:start>=100))
                     throw new InvalidOperationException(up?"Already at the top or not scrollable.":"Already at the bottom or not scrollable.");
                 RequireFocus(view.Handle,token);
-                scroll.Scroll(ScrollAmount.ScrollAmount_NoAmount,up?ScrollAmount.ScrollAmount_LargeDecrement:ScrollAmount.ScrollAmount_LargeIncrement);
-                await Wait(()=>up?scroll.CurrentVerticalScrollPercent<start:scroll.CurrentVerticalScrollPercent>start,token);
+                double viewport=scroll.CurrentVerticalViewSize;
+                double page=Math.Clamp(85*viewport/Math.Max(1,100-viewport),1,100);
+                double next=Math.Clamp(start+(up?-page:page),0,100);
+                scroll.SetScrollPercent(-1,next);
+                await Wait(()=>{
+                    RequireFocus(view.Handle,token);
+                    var current=(IUIAutomationScrollPattern)e.GetCurrentPattern(10004);
+                    double position=current.CurrentVerticalScrollPercent;
+                    return up?position<start:position>start;
+                },token);
                 break;
             case "expand":
                 if(e.GetCurrentPattern(10005) is not IUIAutomationExpandCollapsePattern expansion)

@@ -78,7 +78,7 @@ sealed partial class Assistant
                 throw new IOException("Hosted rendering probe could not restore capture exclusion.");
         }
         if(!visuals.Visible || !visuals.Excluded || WindowFromPoint(origin)!=hit || foreground!=GetForegroundWindow())
-            throw new InvalidOperationException("Visual scene took focus, blocked a click, or could be captured.");
+            throw new InvalidOperationException($"Visual scene visibility={visuals.Visible}, capture exclusion={visuals.Excluded}, click-through={WindowFromPoint(origin)==hit}, retained focus={foreground==GetForegroundWindow()}, error={visuals.PresentError}");
         bool desktopPixels=drawn!=uint.MaxValue && background!=uint.MaxValue && drawn!=background;
         if(desktopPixels && ((clear!=uint.MaxValue && uncovered!=clear) || excludedPaint!=background))
             throw new InvalidOperationException($"Visual scene desktop mask failed: {background:X8}->{excludedPaint:X8}->{drawn:X8}, clear {clear:X8}->{uncovered:X8}");
@@ -100,11 +100,13 @@ sealed partial class Assistant
             if(pixels[i]>0 && pixels[i-1]>pixels[i-3]+24) painted++;
         }
         if(painted<100 || transparent<100) throw new InvalidOperationException($"Drawing surface was not transparent and painted ({painted}/{transparent}).");
-        if(!visuals.Edit("undo",bounds) || visuals.Visible || !visuals.Edit("redo",bounds) || !visuals.Visible)
+        if(!visuals.Edit("undo",bounds) || visuals.Visible || !visuals.Edit("redo",bounds))
             throw new InvalidOperationException("Drawing history did not restore the scene.");
+        await Task.Delay(250);
+        if(!visuals.Visible) throw new InvalidOperationException("Restored drawing did not reach the desktop.");
         StopVisuals();
         if(visuals.Visible || visuals.Scene.Objects.Length!=0) throw new InvalidOperationException("Stop left a drawing active.");
-        log($"Visual scene verified click-through, export, undo/redo and stop. Dispatch {dispatch:F1} ms, {rate:F1} render callbacks/s, {Diagnostics.Cpu(process.TotalProcessorTime-initialCpu,interval.Elapsed,Environment.ProcessorCount):F2}% CPU, {process.WorkingSet64/1048576d:F1} MiB, desktop pixels {(desktopPixels?"verified":"unavailable")}");
+        log($"Visual scene verified click-through, export, undo/redo and stop. Dispatch {dispatch:F1} ms, {rate:F1} drawing surface updates/s, {Diagnostics.Cpu(process.TotalProcessorTime-initialCpu,interval.Elapsed,Environment.ProcessorCount):F2}% CPU, {process.WorkingSet64/1048576d:F1} MiB, desktop pixels {(desktopPixels?"verified":"unavailable")}");
     }
 
     // A dedicated run on an ephemeral hosted runner. Never persist screen content.
