@@ -11,7 +11,7 @@ The remote advertised no refs. The initial checkout had no commits or existing f
 
 ## Windows validation
 
-See [WINDOWS.md](WINDOWS.md) for CI downloads and local setup. All 15 mapping checks passed locally including five inverse mapping tests. Linux checks compile managed code only. Windows run 49698475940 built the solution, passed all 15 checks and published locally on the runner. Pre-upload checks found no published app index even after querying the project-specific PRI name. The panel title now uses a RESW resource. Setup copies the generated project index and checks PanelTitle via MakePri dump. See the latest Windows x64 run for artifact status.
+See [WINDOWS.md](WINDOWS.md) for CI downloads and local setup. All 15 mapping checks passed locally including five inverse mapping tests. Linux checks compile managed code only. Windows run 49698475940 built the solution, passed all 15 checks and published locally on the runner. Pre-upload checks found no published app index even after querying the project-specific PRI name. The panel title now uses a RESW resource. Setup copies the generated project index and checks PanelTitle via MakePri dump. [Windows x64 run 49699134554](https://github.com/Dhruvaps/oyeclicky/actions/runs/49699134554) passed on f950cf9. All 15 checks passed, MakePri confirmed PanelTitle in OyeClicky.pri, and GitHub stored the [unsigned x64 artifact](https://github.com/Dhruvaps/oyeclicky/actions/runs/49699134554/artifacts/16954986258) (89,963,776 bytes). No interactive launch was performed.
 
 ## Interactive validation pending
 
