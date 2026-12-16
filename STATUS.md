@@ -11,8 +11,8 @@ The remote advertised no refs. The initial checkout had no commits or existing f
 
 ## Windows validation
 
-See [WINDOWS.md](WINDOWS.md) for CI downloads and local setup. All 15 mapping checks passed locally including five inverse mapping tests. Linux checks compile managed code only. The first Windows job failed before artifact upload. Check the latest Windows x64 run for the current result.
+See [WINDOWS.md](WINDOWS.md) for CI downloads and local setup. All 15 mapping checks passed locally including five inverse mapping tests. Linux checks compile managed code only. Windows run 49698475940 built the solution, passed all 15 checks and published locally on the runner. The pre-upload check assumed resources.pri instead of the project-specific PRI name. The script now queries MSBuild. See the latest Windows x64 run for artifact status.
 
-## Blocked during Phase 1
+## Interactive validation pending
 
-Full build failed at Windows MakePri.exe with MSB6003 on Linux. Continue with BUILD_PLAN.md on Windows 11 x64. No speech, AI, capture, automated input, memory, installer or performance gates have passed. The desktop code currently implements only a cursor diagnostic.
+Use Windows CI for MakePri and WINDOWS.md for interactive Windows 11 x64 checks. No speech, AI, capture, automated input, memory, installer or performance gates have passed. The desktop code currently implements only a cursor diagnostic.

@@ -27,7 +27,7 @@ try {
         $env:DOTNET_ROOT = $local
     }
     if ((dotnet --version) -ne $sdk) { throw "Expected SDK $sdk" }
-    Write-Host "Using .NET SDK $sdk"
+    Write-Output "Using .NET SDK $sdk"
     dotnet msbuild -version
     if ($LASTEXITCODE) { throw 'MSBuild unavailable' }
     dotnet restore OyeClicky.slnx --locked-mode
@@ -39,14 +39,14 @@ try {
         if (!$entry) { throw "Missing $id" }
         $directory = Join-Path $packages $entry.Value.path
         if (!(Test-Path $directory)) { throw "Missing $directory" }
-        Write-Host $entry.Name
+        Write-Output $entry.Name
         if ($id -eq 'Microsoft.Windows.SDK.BuildTools') {
             $pri = Get-ChildItem $directory -Recurse -Filter makepri.exe |
                 Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
             if (!$pri) { throw 'Windows SDK MakePri missing' }
             & $pri.FullName /? | Out-Null
             if ($LASTEXITCODE) { throw 'MakePri failed' }
-            Write-Host $pri.FullName
+            Write-Output $pri.FullName
         }
     }
     dotnet build OyeClicky.slnx -c Release --no-restore
@@ -56,7 +56,10 @@ try {
     $out = Join-Path $PWD "artifacts\win-x64"
     dotnet publish Desktop/Desktop.csproj -c Release --no-restore -o $out
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    foreach ($name in 'OyeClicky.exe','Microsoft.UI.Xaml.dll','coreclr.dll','resources.pri') {
+    $index = dotnet msbuild Desktop/Desktop.csproj -p:Configuration=Release -getProperty:ProjectPriFileName
+    if ($LASTEXITCODE -or !$index -or $index -notlike '*.pri') { throw 'Cannot determine project PRI name' }
+    Write-Output "Windows resources: $index"
+    foreach ($name in 'OyeClicky.exe','Microsoft.UI.Xaml.dll','coreclr.dll',$index) {
         if (!(Test-Path "$out\$name" -PathType Leaf)) { throw "Missing $name" }
     }
 } finally { Pop-Location }

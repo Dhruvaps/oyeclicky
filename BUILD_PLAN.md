@@ -1,11 +1,6 @@
 # Build and validation order
 
-1. On Windows 11 x64 use the .NET 10.0.405 SDK, Visual Studio with WinUI tools and the matching x64 Windows App Runtime 1.8. From D:\OyeClicky run the commands below in order, stopping on any failure.
-
-       dotnet restore OyeClicky.slnx --locked-mode
-       dotnet run --project Checks -c Release --no-restore
-       dotnet build OyeClicky.slnx -c Release --no-restore
-       dotnet run --project Desktop -c Release --no-build
+1. Follow [WINDOWS.md](WINDOWS.md) to build the self-contained x64 application or launch the CI artifact.
 
 2. Toggle the ring over a clickable test control. Check focus, click delivery, mixed DPI, negative monitor origins, toggle-off and process exit. Add hotkeys, structured diagnostics and Windows Graphics Capture with DXGI fallback. Verify overlay exclusion.
 3. Test WASAPI loopback isolation, VAD, partial transcripts, barge-in and device changes. Compare recognizers using BENCHMARK_RESULTS.md.
