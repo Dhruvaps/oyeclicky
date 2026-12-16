@@ -17,7 +17,7 @@ public sealed class CodexClient : IDisposable
         this.token=token;
         Directory.CreateDirectory(folder);
         var start=new ProcessStartInfo(exe) {
-            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=folder,
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Directory.CreateDirectory(Path.Combine(folder,"empty-workspace")).FullName,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
             StandardInputEncoding=new System.Text.UTF8Encoding(false),StandardOutputEncoding=System.Text.Encoding.UTF8
         };
@@ -103,10 +103,6 @@ public sealed class CodexClient : IDisposable
         while(true) {
             var x=await Next();
             string? method=x.GetProperty("method").GetString();
-            if(method=="error") {
-                var error=x.GetProperty("params").GetProperty("error");
-                if(Environment.GetEnvironmentVariable("OYE_PROTOCOL_DIAGNOSTICS")=="1") Console.Error.WriteLine(error.GetProperty("message").GetString()?.Split('?')[0]);
-            }
             if(method is not ("item/agentMessage/delta" or "item/completed" or "turn/completed")) continue;
             var p=x.GetProperty("params");
             if(p.GetProperty("threadId").GetString()!=thread) continue;

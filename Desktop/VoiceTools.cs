@@ -21,6 +21,7 @@ sealed partial class Assistant
         var play = new Button { Content="Read aloud" };
         play.Click += (_,_) => {
             if (held || string.IsNullOrWhiteSpace(readback.Text)) return;
+            CancelAgent();
             string text=readback.Text;
             RunAudio((source,report)=>Play(text,source.Token,report));
         };

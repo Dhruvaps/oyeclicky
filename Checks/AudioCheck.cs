@@ -46,6 +46,14 @@ static class AudioCheck
         speechStop.Cancel();
         try { phrases.MoveNext(); throw new Exception("TTS cancellation failed"); }
         catch(OperationCanceledException) when (speechStop.IsCancellationRequested) {}
+        pcm.Clear();
+        foreach(var spoken in speaker.Synthesize("Stop.",timeout.Token)) {
+            for(double i=0;i<spoken.Samples.Length;i+=spoken.Rate/16000.0) pcm.Add(spoken.Samples[(int)i]);
+        }
+        pcm.AddRange(new float[32000]);
+        string command=await listener.Listen(Feed(),_=>{},_=>{},timeout.Token);
+        if(!Proposal.Stop(command)) throw new Exception("Spoken Stop was recognized as "+command);
+        Console.WriteLine("Kokoro to Zipformer local Stop recognized");
         timeout.Cancel();
         try { await listener.Listen(Feed(),_=>{},_=>{},timeout.Token); throw new Exception("Cancellation failed"); }
         catch(OperationCanceledException) {}

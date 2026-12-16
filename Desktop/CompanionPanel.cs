@@ -62,8 +62,8 @@ sealed partial class Assistant
                 session=null; response.Text=""; aiStatus.Text="Next prompt starts a new thread";
             } catch(IOException ex) { aiStatus.Text=ex.Message; }
         };
-        share.Toggled+=(_,_)=>{ if(!share.IsOn) CancelAgent(); };
-        allow.Toggled+=(_,_)=>{ if(!allow.IsOn) CancelAgent(); };
+        share.Toggled+=(_,_)=>{ if(!share.IsOn && sign.IsEnabled) CancelAgent(); };
+        allow.Toggled+=(_,_)=>{ if(!allow.IsOn && sign.IsEnabled) CancelAgent(); };
         sign.Click+=(_,_)=>Account(true);
         ask.Click+=(_,_)=>Submit(readback.Text);
         void Submit(string text) {
@@ -237,7 +237,18 @@ sealed partial class Assistant
                     aiStatus.Text=observation;
                     continue;
                 }
+                if(!allow.IsOn) throw new InvalidOperationException("Enable desktop proposals in AI settings to continue.");
                 if(proposal.Action=="open") WindowsTools.Program(proposal.Value);
+                // Inspect the target locally for approval without sharing its labels.
+                WindowView? localChrome=null;
+                if(proposal.Action=="newTab" && target!=0) {
+                    GetWindowThreadProcessId(target,out int pid);
+                    if(pid>0) {
+                        using var proc=Process.GetProcessById(pid);
+                        if(proc.ProcessName=="chrome")
+                            localChrome=await Task.Run(()=>WindowsTools.Inspect(target,token),token).WaitAsync(TimeSpan.FromSeconds(8),token);
+                    }
+                }
                 if(proposal.Action=="search" && blank==null) throw new InvalidOperationException("No verified new tab");
                 var label=proposal.Action switch {
                     "newTab"=>"Open a new Chrome tab (launch Chrome if needed)",
@@ -245,12 +256,12 @@ sealed partial class Assistant
                     "type"=>"Replace field text",
                     _=>proposal.Action
                 };
-                await Approve($"{label}\n{item?.Name}\n{view?.Description ?? blank?.Description}\n{proposal.Value}",token);
+                await Approve($"{label}\n{item?.Name}\n{localChrome?.Description ?? blank?.Description ?? view?.Description}\n{proposal.Value}",token);
                 aiStatus.Text="Executing and checking "+proposal.Action;
                 var result=await Task.Run(async ()=>{
                     switch(proposal.Action) {
                         case "newTab":
-                            var h=await WindowsTools.NewTab(view,token);
+                            var h=await WindowsTools.NewTab(localChrome,token);
                             return (h,WindowsTools.Inspect(h,token));
                         case "search": await WindowsTools.Search(blank!,proposal.Value,token); break;
                         case "open": return (await WindowsTools.Open(proposal.Value,token),(WindowView?)null);

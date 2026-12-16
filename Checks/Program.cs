@@ -87,6 +87,14 @@ if(args is ["--protocol",var binary,var folder]) {
     using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var client=new CodexClient(binary,folder,timeout.Token);
     if(await client.Connect()) throw new Exception("Unexpected authentication in isolated home");
-    Console.WriteLine("Codex protocol checks passed");
+    bool authorizationReady=false;
+    try {
+        await client.Login(uri=>{
+            authorizationReady=uri.Host=="auth.openai.com" && uri.Scheme=="https";
+            timeout.Cancel(); // Do not launch a browser or complete sign-in on CI.
+        });
+    } catch(Exception ex) when(authorizationReady && ex is OperationCanceledException or IOException) {}
+    if(!authorizationReady) throw new Exception("Official sign-in URL unavailable");
+    Console.WriteLine("Codex sign-in handoff and protocol checks passed");
 }
 if(args is ["--browser", ..]) await BrowserCheck.Run(args.ElementAtOrDefault(1));
