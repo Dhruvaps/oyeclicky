@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace OyeClicky;
 
 // One sequential request stream per app-server process. Codex owns auth and thread storage.
-public sealed class CodexClient : IDisposable
+public sealed class CodexClient : IDisposable, IAsyncDisposable
 {
     readonly Process server;
     readonly CancellationToken token;
@@ -36,6 +36,18 @@ public sealed class CodexClient : IDisposable
     }
     void Kill() { try { if(!server.HasExited) server.Kill(true); } catch(InvalidOperationException){} }
     public void Dispose() { cancel.Dispose(); Kill(); server.Dispose(); }
+
+    public async ValueTask DisposeAsync()
+    {
+        try {
+            // Allow app-server to flush the just-completed rollout on a normal exit.
+            server.StandardInput.Close();
+            using var limit=new CancellationTokenSource(TimeSpan.FromMilliseconds(900));
+            await server.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+        } catch(OperationCanceledException) {
+        } catch(IOException) {
+        } finally { Dispose(); }
+    }
     async Task Send(object msg) {
         await server.StandardInput.WriteLineAsync(JsonSerializer.Serialize(msg,json).AsMemory(),token);
         await server.StandardInput.FlushAsync(token);
@@ -106,8 +118,14 @@ public sealed class CodexClient : IDisposable
             pending.Enqueue(note);
         });
         var id=result.GetProperty("turn").GetProperty("id").GetString();
-        var reply=new ReplyStream();
-        string? final=null;
+        var replies=new Dictionary<string,ReplyStream>();
+        var commentary=new HashSet<string>();
+        string? lastComplete=null;
+        string? streamingItem=null;
+        void Emit(string item,string phrase) {
+            streamingItem??=item;
+            if(streamingItem==item) emit(phrase);
+        }
         while(true) {
             var x=pending.TryDequeue(out var note)?note:await Next();
             string? method=x.TryGetProperty("method",out var name)?name.GetString():null;
@@ -117,7 +135,7 @@ public sealed class CodexClient : IDisposable
                 notification.TryGetProperty("error",out var reported) && reported.TryGetProperty("message",out var error) &&
                 MissingCodexThreadException.Matches(error.GetString()))
                 throw Failure(error.GetString());
-            if(method is not ("item/agentMessage/delta" or "item/completed" or "turn/completed")) continue;
+            if(method is not ("item/started" or "item/agentMessage/delta" or "item/completed" or "turn/completed")) continue;
             var p=x.GetProperty("params");
             if(p.GetProperty("threadId").GetString()!=thread) continue;
             if(method=="turn/completed") {
@@ -126,15 +144,38 @@ public sealed class CodexClient : IDisposable
                 if(turn.GetProperty("status").GetString()!="completed")
                     throw Failure(turn.TryGetProperty("error",out var err) && err.ValueKind==JsonValueKind.Object ?
                         err.GetProperty("message").GetString() : "Codex turn interrupted");
-                if(reply.Json.Length==0 && final!=null) reply.Append(final,emit);
-                return reply.Finish(emit);
+                string selected=lastComplete ?? streamingItem ?? throw new InvalidDataException("Codex returned no answer");
+                var proposal=replies[selected].Finish(phrase=>{
+                    if(streamingItem==null||streamingItem==selected) Emit(selected,phrase);
+                });
+                if(streamingItem!=null && streamingItem!=selected) {
+                    if(proposal.Action!="answer") throw new InvalidDataException("Codex changed from an answer to an action");
+                    emit(proposal.Reply);
+                }
+                return proposal;
             }
             if(p.GetProperty("turnId").GetString()!=id) continue;
-            if(method=="item/agentMessage/delta") reply.Append(p.GetProperty("delta").GetString()!,emit);
-            else {
-                var item=p.GetProperty("item");
-                if(item.GetProperty("type").GetString()=="agentMessage") final=item.GetProperty("text").GetString();
+            if(method=="item/agentMessage/delta") {
+                string itemId=p.GetProperty("itemId").GetString()!;
+                if(commentary.Contains(itemId)) continue;
+                if(!replies.TryGetValue(itemId,out var reply)) replies[itemId]=reply=new ReplyStream();
+                reply.Append(p.GetProperty("delta").GetString()!,phrase=>Emit(itemId,phrase));
+                continue;
             }
+            var item=p.GetProperty("item");
+            if(item.GetProperty("type").GetString()!="agentMessage") continue;
+            string key=item.GetProperty("id").GetString()!;
+            if(item.TryGetProperty("phase",out var phase) && phase.GetString()=="commentary") {
+                commentary.Add(key);
+                continue;
+            }
+            if(method!="item/completed") continue;
+            string? final=item.GetProperty("text").GetString();
+            if(string.IsNullOrWhiteSpace(final)) continue;
+            if(!replies.TryGetValue(key,out var completed)) replies[key]=completed=new ReplyStream();
+            if(completed.Json.Length==0) completed.Append(final,phrase=>Emit(key,phrase));
+            lastComplete=key;
+
         }
     }
 }

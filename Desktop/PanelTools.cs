@@ -28,6 +28,7 @@ sealed partial class Assistant
     TextBlock speech = null!;
     TextBlock info = null!;
     Image preview = null!;
+    Expander advanced = null!;
     CancellationTokenSource? capture;
     partial void Talk(bool down);
     partial void HaltAudio();
@@ -81,7 +82,7 @@ sealed partial class Assistant
         } finally { capture = null; if (!closed) button.IsEnabled = true; }
     }
 
-    void Tools(Window window, nint markerHandle, ToggleSwitch toggle, StackPanel stack)
+    void Tools(Window window, nint markerHandle, ToggleSwitch toggle, StackPanel stack,TextBlock pointerStatus)
     {
         speech = new() { TextWrapping = TextWrapping.Wrap };
         info = new() { TextWrapping = TextWrapping.Wrap };
@@ -97,7 +98,9 @@ sealed partial class Assistant
         var apply = new Button { Content = "Set Ctrl+Alt+letter" };
         var hot = new TextBlock { TextWrapping=TextWrapping.Wrap };
         var row = new StackPanel { Orientation=Orientation.Horizontal, Spacing=8, Children={letter,apply} };
-        foreach (var child in new UIElement[]{stop,row,hot,speech,current,metrics,snap,info,preview}) stack.Children.Add(child);
+        var diagnostics=new StackPanel {Spacing=8,Children={toggle,pointerStatus,row,current,metrics,snap,info,preview}};
+        advanced=new Expander{Header="Advanced diagnostics",Content=diagnostics};
+        foreach (var child in new UIElement[]{stop,hot,speech,advanced}) stack.Children.Add(child);
         AddVoice(stack);
         int key=0;
         var sampler = new DispatcherTimer { Interval=TimeSpan.FromSeconds(1) };

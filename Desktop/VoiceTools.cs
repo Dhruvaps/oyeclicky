@@ -16,12 +16,15 @@ sealed partial class Assistant
     int inputRevision;
     int finalizedRevision;
     TextBox readback = null!;
+    VoiceMeter voiceMeter=null!;
     Listener? listener;
     Speaker? speaker;
 
     partial void AddVoice(StackPanel stack)
     {
-        readback = new() { Header="Local speech • transcript or typed text", MaxLength=1024 };
+        readback = new() { Header="Type a request or hold push-to-talk", MaxLength=1024 };
+        voiceMeter=new VoiceMeter();
+        stack.Children.Insert(stack.Children.IndexOf(speech)+1,voiceMeter);
         readback.TextChanged+=(_,_)=>inputRevision++;
         var play = new Button { Content="Read aloud" };
         play.Click += (_,_) => {
@@ -30,13 +33,14 @@ sealed partial class Assistant
             string text=readback.Text;
             RunAudio((source,report)=>Play(text,source.Token,report));
         };
-        stack.Children.Insert(stack.Children.IndexOf(speech)+1,readback);
+        stack.Children.Insert(stack.Children.IndexOf(voiceMeter)+1,readback);
         stack.Children.Insert(stack.Children.IndexOf(readback)+1,play);
     }
 
     partial void HaltAudio()
     {
         voiceSubmission=null;
+        voiceMeter?.Stop(hide:!closed);
         turn?.Cancel();
         releaseMic?.Cancel();
         if (closed) {
@@ -81,6 +85,8 @@ sealed partial class Assistant
                     firstPartial=false;
                     LogEvent(JournalEvent.VoicePartial,audioClock.ElapsedMilliseconds);
                 }
+                if(value.StartsWith("● Microphone on",StringComparison.Ordinal)) voiceMeter.Start();
+                if(value=="Finishing…") voiceMeter.Stop();
                 speech.Text=value;
             }
         });
@@ -113,7 +119,7 @@ sealed partial class Assistant
             LogEvent(JournalEvent.VoiceFailed,audioClock.ElapsedMilliseconds,ex.HResult);
             if (!closed && turn==source && !source.IsCancellationRequested) speech.Text=ex.Message;
         } finally {
-            if (turn==source) { turn=null; releaseMic=null; }
+            if (turn==source) { voiceMeter.Stop(hide:!closed); turn=null; releaseMic=null; }
             release?.Dispose();
         }
     }
@@ -126,7 +132,9 @@ sealed partial class Assistant
         var channel=Channel.CreateBounded<float[]>(256);
         using var mic=new WasapiCapture { WaveFormat=new WaveFormat(16000,16,1) };
         mic.DataAvailable+=(_,e)=>{
-            if (!channel.Writer.TryWrite(Models.Pcm16(e.Buffer,e.BytesRecorded)))
+            var samples=Models.Pcm16(e.Buffer,e.BytesRecorded);
+            voiceMeter.AddSamples(samples);
+            if (!channel.Writer.TryWrite(samples))
                 channel.Writer.TryComplete(new IOException("Microphone backlog exceeded"));
         };
         mic.RecordingStopped+=(_,e)=>channel.Writer.TryComplete(e.Exception);

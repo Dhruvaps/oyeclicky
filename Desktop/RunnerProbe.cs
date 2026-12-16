@@ -55,6 +55,7 @@ sealed partial class Assistant
             var result=await Task.Run(()=>Capture.Snapshot(display,deadline.Token));
             using var frame=result.Frame;
             Log($"{result.Backend} {frame.PixelWidth}x{frame.PixelHeight} acquisition {clock.ElapsedMilliseconds} ms");
+            advanced.IsExpanded=true;
             await DisplayFrame(frame,deadline.Token);
             await Task.Delay(250);
             Log($"Preview assigned={preview.Source!=null}, layout {preview.ActualWidth:F0}x{preview.ActualHeight:F0}");

@@ -459,7 +459,7 @@ internal static class WindowsTools
         var desktop = new MonitorBounds(GetSystemMetrics(76),GetSystemMetrics(77),
             GetSystemMetrics(78),GetSystemMetrics(79));
         var (absoluteX,absoluteY)=desktop.NativePointerPoint(x,y);
-        Mouse([new(){mouseX=absoluteX,mouseY=absoluteY,mouseFlags=0xC001}]);
+        Mouse([new(){mouseX=absoluteX,mouseY=absoluteY,mouseFlags=0xE001}]);
         if(!GetCursorPos(out var position) || position.X!=x || position.Y!=y)
             throw new InvalidOperationException("Pointer did not reach the requested control.");
     }
@@ -487,12 +487,14 @@ internal static class WindowsTools
             try {
                 Mouse([new(){mouseFlags=2}]);
                 pressed=true;
+                await Task.Delay(60,token);
                 for(int step=1;step<=10;step++) {
                     await Task.Delay(20,token);
                     int x=source.X+(destination.X-source.X)*step/10;
                     int y=source.Y+(destination.Y-source.Y)*step/10;
                     MovePointer(view.Handle,x,y,token);
                 }
+                await Task.Delay(180,token);
             } finally {
                 if(pressed) Mouse([new(){mouseFlags=4}]);
             }

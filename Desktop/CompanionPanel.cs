@@ -75,8 +75,10 @@ sealed partial class Assistant
     {
         ring=toggle;
         LogEvent(JournalEvent.Started);
-        var monitor=DisplayBounds(MonitorFromWindow(WinRT.Interop.WindowNative.GetWindowHandle(panel!),2));
-        LogEvent(JournalEvent.Display,detail:monitor.Width,extra:monitor.Height);
+        try {
+            var monitor=DisplayBounds(MonitorFromWindow(WinRT.Interop.WindowNative.GetWindowHandle(panel!),2));
+            LogEvent(JournalEvent.Display,detail:monitor.Width,extra:monitor.Height);
+        } catch(IOException) { }
         sign=new Button{Content="Sign in with ChatGPT"};
         fresh=new Button{Content="New chat"};
         ask=new Button{Content="Ask Codex"};
@@ -94,13 +96,32 @@ sealed partial class Assistant
                 File.WriteAllText(VoicePreference,voiceAsk.IsOn?"enabled":"disabled");
             } catch(IOException) { aiStatus.Text="Could not save voice preference"; }
         };
+        var theme=new ComboBox{Header="Theme",ItemsSource=new[]{"System","Light","Dark"},SelectedIndex=0};
+        string themePath=Path.Combine(home,"theme.txt");
+        try {
+            if(File.Exists(themePath) && int.TryParse(File.ReadAllText(themePath),out int storedTheme) && storedTheme is >=0 and <=2)
+                theme.SelectedIndex=storedTheme;
+        } catch(IOException) { }
+        void ApplyTheme() => stack.RequestedTheme=theme.SelectedIndex switch {
+            1=>ElementTheme.Light,
+            2=>ElementTheme.Dark,
+            _=>ElementTheme.Default
+        };
+        ApplyTheme();
+        theme.SelectionChanged+=(_,_)=>{
+            ApplyTheme();
+            try {
+                Directory.CreateDirectory(home);
+                File.WriteAllText(themePath,theme.SelectedIndex.ToString());
+            } catch(IOException) { aiStatus.Text="Could not save theme"; }
+        };
         var settings=new StackPanel {Spacing=6,Children={
             new TextBlock{Text="Codex stores threads locally. Shared images include the entire target monitor. Account limits apply.",TextWrapping=TextWrapping.Wrap},
-            share,mode,speak,voiceAsk,DiagnosticsControls()}};
+            share,mode,speak,voiceAsk,theme,DiagnosticsControls()}};
         int at=stack.Children.IndexOf(readback)+1;
         foreach(var control in new UIElement[]{
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={ask,fresh}},
-            aiStatus,response,sign,new Expander{Header="AI settings and permissions",Content=settings}}) stack.Children.Insert(at++,control);
+            aiStatus,new Expander{Header="Conversation",Content=response,IsExpanded=true},sign,new Expander{Header="AI settings and permissions",Content=settings}}) stack.Children.Insert(at++,control);
         fresh.Click+=(_,_)=>{
             CancelAgent();
             try {
@@ -142,7 +163,7 @@ sealed partial class Assistant
         agent=source;
         try {
             aiStatus.Text="Checking Codex…";
-            using var client=new CodexClient(cli,home,source.Token);
+            await using var client=new CodexClient(cli,home,source.Token);
             bool connected=await client.Connect();
             if(interact && connected) {
                 await client.Logout();
@@ -305,7 +326,7 @@ sealed partial class Assistant
                 return;
             }
             aiStatus.Text="Connecting…";
-            using var client=new CodexClient(cli,home,token);
+            await using var client=new CodexClient(cli,home,token);
             if(!await client.Connect()) {
                 sign.Content="Sign in with ChatGPT";
                 throw new InvalidOperationException("Sign in with ChatGPT to submit this request.");

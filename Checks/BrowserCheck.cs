@@ -19,8 +19,9 @@ static class BrowserCheck
             <label>Test field <input aria-label="Test field"></label>
             <button onclick="document.title='Accepted input '+document.querySelector('input').value">Accept entry</button>
             <button ondblclick="document.title='Double-click received'">Open by double-click</button>
-            <button draggable="true" ondragstart="event.dataTransfer.setData('text/plain','source')">Drag source</button>
-            <button ondragover="event.preventDefault()" ondrop="event.preventDefault(); if(event.dataTransfer.getData('text/plain')==='source') document.title='Drop received'">Drop destination</button>
+            <button draggable="true" ondragstart="event.dataTransfer.effectAllowed='move'; event.dataTransfer.setData('text/plain','source'); document.querySelector('output').textContent='Drag started'">Drag source</button>
+            <button ondragover="event.preventDefault(); event.dataTransfer.dropEffect='move'; document.querySelector('output').textContent='Drag over target'" ondrop="event.preventDefault(); if(event.dataTransfer.getData('text/plain')==='source') document.title='Drop received'">Drop destination</button>
+            <output>No drag events seen</output>
             <details><summary>Fixture menu</summary><p>Menu content</p></details>
             <main style="height:3200px">Scrolling content</main>
             """);
@@ -70,8 +71,13 @@ static class BrowserCheck
             if(!Inspect().Title.Contains("Double-click received")) throw new Exception("Double-click outcome failed");
             Console.WriteLine("Verified native double-click outcome");
             var dragView=Inspect();
-            await WindowsTools.PointerAction(dragView,Target(dragView,"Drag source",50000),
-                Target(dragView,"Drop destination",50000),token);
+            try {
+                await WindowsTools.PointerAction(dragView,Target(dragView,"Drag source",50000),
+                    Target(dragView,"Drop destination",50000),token);
+            } catch(InvalidOperationException ex) {
+                var events=Inspect().Controls.Where(c=>c.Name.StartsWith("Drag ") || c.Name.Contains("drag events seen"));
+                throw new InvalidOperationException($"Drag fixture reported {string.Join(", ",events.Select(c=>c.Name))}",ex);
+            }
             if(!Inspect().Title.Contains("Drop received")) throw new Exception("Drag outcome failed");
             Console.WriteLine("Verified native drag outcome");
             var changed=Inspect();
