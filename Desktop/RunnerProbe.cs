@@ -4,11 +4,12 @@ using OyeClicky;
 
 sealed partial class Assistant
 {
-    static void LogFailure(Exception ex)
+    static void LogFailure(Exception ex) => TraceRunner(ex.ToString());
+    static void TraceRunner(string message)
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true") return;
         try {
-            File.AppendAllText(Path.Combine(AppContext.BaseDirectory,"probe.txt"),ex.ToString()+Environment.NewLine);
+            File.AppendAllText(Path.Combine(AppContext.BaseDirectory,"probe.txt"),message+Environment.NewLine);
         } catch (IOException) {}
     }
 

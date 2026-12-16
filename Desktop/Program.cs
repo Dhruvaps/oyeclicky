@@ -32,7 +32,10 @@ sealed partial class Assistant : Application
 
     void Launch()
     {
+        TraceRunner("resources");
+        Resources.MergedDictionaries.Add(new XamlControlsResources());
         var title = new Microsoft.Windows.ApplicationModel.Resources.ResourceLoader().GetString("PanelTitle");
+        TraceRunner("panel");
         panel = new Window { Title = title };
         panel.AppWindow.Resize(new(510, 800));
         var cyan = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 64, 233, 255));
@@ -44,6 +47,7 @@ sealed partial class Assistant : Application
             Children = { new TextBlock { Text = title, FontSize = 24 }, toggle, status }
         };
         panel.Content = new ScrollViewer { Content = stack };
+        TraceRunner("marker");
         marker = new Window { Content = new Grid { Background = cyan } };
         var presenter = OverlappedPresenter.CreateForContextMenu();
         presenter.SetBorderAndTitleBar(false, false);
@@ -88,9 +92,12 @@ sealed partial class Assistant : Application
             updates++; totalUpdates++;
             status.Text = $"X {p.X}   Y {p.Y}   DPI {dpi}";
         };
+        TraceRunner("tools");
         Tools(panel, handle, toggle, stack);
         panel.Closed += (_, _) => { timer.Stop(); marker.Close(); };
+        TraceRunner("activation");
         panel.Activate();
+        TraceRunner("activated");
     }
 }
 

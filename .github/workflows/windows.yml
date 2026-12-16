@@ -34,6 +34,7 @@ jobs:
         shell: pwsh
         run: ./scripts/runner-probe.ps1
       - name: Exercise real local speech models
+        if: "!cancelled()"
         shell: pwsh
         run: |
           try {

@@ -34,12 +34,20 @@ internal static class Capture
         } finally { WindowsDeleteString(name); }
     }
 
+    static ID3D11Device CreateDevice()
+    {
+        try { return D3D11.D3D11CreateDevice(DriverType.Hardware, DeviceCreationFlags.BgraSupport); }
+        catch (SharpGen.Runtime.SharpGenException) {
+            return D3D11.D3D11CreateDevice(DriverType.Warp, DeviceCreationFlags.BgraSupport);
+        }
+    }
+
     public static async Task<(SoftwareBitmap Frame,string Backend)> Snapshot(nint monitor, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         try {
             if (!GraphicsCaptureSession.IsSupported()) throw new NotSupportedException();
-            using var device = D3D11.D3D11CreateDevice(DriverType.Hardware, DeviceCreationFlags.BgraSupport);
+            using var device = CreateDevice();
             using var dxgi = device.QueryInterface<IDXGIDevice>();
             ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgi.NativePointer, out var ptr));
             IDirect3DDevice projected;
