@@ -160,8 +160,18 @@ sealed partial class Assistant
         sampler.Start();
         Probe(toggle,excluded,ready,key!=0);
         window.Closed += (_,_) => {
-            closed=true; sampler.Stop(); Stop(); process.Dispose();
-            UnregisterHotKey(hwnd,1); UnregisterHotKey(hwnd,2); RemoveWindowSubclass(hwnd,hook,1);
+            closed=true;
+            held=false;
+            sampler.Stop();
+            release.Stop();
+            pinLifetime?.Stop();
+            capture?.Cancel();
+            agent?.Cancel();
+            HaltAudio();
+            process.Dispose();
+            UnregisterHotKey(hwnd,1);
+            UnregisterHotKey(hwnd,2);
+            RemoveWindowSubclass(hwnd,hook,1);
         };
     }
 }

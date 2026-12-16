@@ -13,6 +13,7 @@ sealed partial class Assistant
     CancellationTokenSource? releaseMic;
     VoiceSubmission? voiceSubmission;
     int inputRevision;
+    int finalizedRevision;
     TextBox readback = null!;
     Listener? listener;
     Speaker? speaker;
@@ -50,7 +51,8 @@ sealed partial class Assistant
     {
         if (!down) {
             releaseMic?.Cancel();
-            if (voiceSubmission?.Release() is { } text) onTranscript?.Invoke(text);
+            if (voiceSubmission?.Release() is { } text && inputRevision==finalizedRevision)
+                onTranscript?.Invoke(text);
             return;
         }
         CancelAgent();
@@ -84,7 +86,10 @@ sealed partial class Assistant
                 speech.Text="Dictation discarded because the command field was edited";
                 return;
             }
-            if (text!=null) readback.Text=text;
+            if (text!=null) {
+                readback.Text=text;
+                finalizedRevision=inputRevision;
+            }
             speech.Text=text switch { null=>"Playback complete", ""=>"No speech detected", _=>"Transcript ready" };
             if (text!=null && voiceSubmission==submission) {
                 if (Proposal.Stop(text)) onTranscript?.Invoke(text);

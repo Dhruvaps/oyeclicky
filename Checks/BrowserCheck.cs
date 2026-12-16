@@ -66,7 +66,17 @@ static class BrowserCheck
             if(opened!=hwnd) throw new Exception("Unexpected window");
             Console.WriteLine("New Chrome tab verified");
             if(!string.IsNullOrEmpty(query)) {
-                try { await WindowsTools.Search(Inspect(),query,token); }
+                var blank=Inspect();
+                using var stopped=new CancellationTokenSource();
+                stopped.Cancel();
+                try {
+                    await WindowsTools.Search(blank,query,stopped.Token);
+                    throw new Exception("Search ran after cancellation");
+                } catch(OperationCanceledException) when(stopped.IsCancellationRequested) {
+                    if(Inspect().Title!=blank.Title) throw new Exception("Tab changed after cancellation");
+                    Console.WriteLine("Verified cancelled search left tab unchanged");
+                }
+                try { await WindowsTools.Search(blank,query,token); }
                 catch (Exception ex) {
                     var state=Inspect();
                     Console.WriteLine($"Search diagnostics: {ex.Message} • {state.Title} • doc " +

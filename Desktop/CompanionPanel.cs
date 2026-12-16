@@ -104,7 +104,7 @@ sealed partial class Assistant
         mode.SelectionChanged+=(_,_)=>CancelAgent();
         sign.Click+=(_,_)=>Account(true);
         ask.Click+=(_,_)=>Submit(readback.Text);
-        readback.KeyDown+=(_,e)=>{
+        readback.PreviewKeyDown+=(_,e)=>{
             if (e.Key!=Windows.System.VirtualKey.Enter) return;
             e.Handled=true;
             if (!e.KeyStatus.WasKeyDown) Submit(readback.Text);

@@ -14,6 +14,9 @@ sealed partial class Assistant : Application
     [STAThread]
     static void Main()
     {
+        AppDomain.CurrentDomain.UnhandledException += (_,e) => {
+            if(e.ExceptionObject is Exception ex) LogFailure(ex);
+        };
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Start(init => {
             SynchronizationContext.SetSynchronizationContext(
