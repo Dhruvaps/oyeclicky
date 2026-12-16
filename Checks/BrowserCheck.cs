@@ -63,7 +63,13 @@ static class BrowserCheck
             if(opened!=hwnd) throw new Exception("Unexpected window");
             Console.WriteLine("New Chrome tab verified");
             if(!string.IsNullOrEmpty(query)) {
-                await WindowsTools.Search(Inspect(),query,token);
+                try { await WindowsTools.Search(Inspect(),query,token); }
+                catch (Exception ex) {
+                    var state=Inspect();
+                    Console.WriteLine($"Search diagnostics: {ex.Message} • {state.Title} • doc " +
+                        string.Join(", ",state.Controls.Where(x=>x.Kind is 50004 or 50030).Select(x=>x.Name)));
+                    throw;
+                }
                 Console.WriteLine("Google results verified");
             }
         } finally { if(!proc.HasExited) proc.Kill(true); }
