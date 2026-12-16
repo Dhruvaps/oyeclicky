@@ -1,6 +1,6 @@
 # Benchmark protocol
 
-No comparative measurements yet. The 10 geometry checks are separate from grounding accuracy.
+Geometry checks and physical grounding use separate measurement protocols.
 
 Use the specified Ryzen 6800H, 16 GB, RTX 3050 Ti 4 GB host at 3440×1440. Record OS, drivers, app versions, display scaling, model hashes, power mode and network conditions. Compare OyeClicky and HeyClicky on the same clean profile, alternating order across three runs. Keep cold starts separate.
 
@@ -41,3 +41,17 @@ The final hosted Windows build at abe26fe sampled 0.16% idle CPU and 128.6 MiB w
 The alternating WGC and DXGI probe previewed 97 frames over 181.1 seconds. Working set was 162.4 MiB at start, 172.3 MiB peak and 95.5 MiB at finish. Private memory was 67.7 MiB at start and 60.8 MiB at finish. Handles started at 1,014, reached 1,076, 1,099 and 1,115 at the quarter checkpoints, and ended at 1,114. Explicit collection in the probe reduced that to 1,111 handles and 54.6 MiB private memory. The counts leveled late in the short run. This does not establish that handles remain bounded over a long session. [Windows measurements](https://github.com/Dhruvaps/oyeclicky/actions/runs/49862037737)
 
 The paced, generated English speech fixture on Linux recognized all ten reference words again. The longer phrase's first partial arrived 1,460 ms from feed start. The one-word Stop produced its final at 1,386 ms. The fixture supplies no Indian English accent accuracy, physical microphone latency, or cloud response timing.
+
+
+## v1.2.0-rc.1
+
+The user reported 17 of 18 prior-candidate laptop acceptance passes. Calculator was slow and requested an extra scope approval. The user also flagged typing throughput. The reported Codex example used 23,332 input tokens with 22,184 cached, and 30 output tokens.
+
+| Measurement | Result | Scope |
+|---|---:|---|
+| Spoken arithmetic cold parse and evaluation | 0.096 ms | One local Linux benchmark sample, excludes Windows |
+| Spoken arithmetic median and p95 | 0.008 ms and 0.013 ms | 249 warm parses of the same expression |
+| Serialized accessibility context | 17,727 → 4,347 bytes | 160 → 40 fixture controls, with the requested Share target retained |
+| Unambiguous local calculation | 0 Codex calls | Local routing, with native display readback before desktop success |
+
+The context fixture measures a 75.5% reduction in serialized bytes. Cloud token usage depends on the model, cache, session history and screenshot selection. A matched live before/after token and first-response benchmark still needs an authenticated session. Physical microphone timing, Indian English accuracy, real Calculator startup, mixed-DPI accuracy and presented frame rate require the laptop. [Reproduction instructions](WINDOWS.md)

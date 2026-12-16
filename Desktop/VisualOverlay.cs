@@ -402,7 +402,7 @@ internal sealed class VisualOverlay : IDisposable
 
     void Draw(SceneObject o)
     {
-        var layer=new Canvas();
+        var layer=new Canvas{Width=canvas.ActualWidth,Height=canvas.ActualHeight};
         canvas.Children.Add(layer);
         Action<double>? animate=null;
         var brush=Brush(o.Color);

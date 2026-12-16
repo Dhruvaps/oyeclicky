@@ -12,7 +12,7 @@ if (!$app.WaitForExit($limit)) {
 Write-Host "::notice::Runner exit $($app.ExitCode)"
 if (Test-Path "$dir/probe.txt") {
     $lines = Get-Content "$dir/probe.txt"
-    $metrics = $lines | Where-Object { $_ -match '^(Visual scene|Capture soak|idle |overlay |WGC |DXGI |Independent UIA)' }
+    $metrics = $lines | Where-Object { $_ -match '^(Visual scene|Clipboard stage|Capture soak|idle |overlay |WGC |DXGI |Independent UIA)' }
     $metrics | Sort-Object { if ($_ -like 'Capture soak *') { 0 } else { 1 } } |
         ForEach-Object { Write-Host "::notice::$_" }
     $lines | Where-Object { $_ -notin $metrics } | Write-Host

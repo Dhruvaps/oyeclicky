@@ -591,6 +591,16 @@ internal static class WindowsTools
         if(entries.Count>0) Dispatch(window,entries.ToArray(),token);
     }
 
+    internal static async Task PrepareScrollCheck(WindowView view,ControlRef item,CancellationToken token)
+    {
+        await Focus(view,token);
+        var element=Resolve(view,item,token);
+        var scroll=(IUIAutomationScrollPattern)element.GetCurrentPattern(10004);
+        if(scroll.CurrentVerticallyScrollable==0) throw new InvalidOperationException("Fixture did not expose vertical scrolling.");
+        scroll.SetScrollPercent(-1,0);
+        await Wait(()=>scroll.CurrentVerticalScrollPercent<=0,token);
+    }
+
     internal static async Task BenchmarkText(WindowView view,ControlRef item,string text,bool batch,
         Action<string,double> measure,CancellationToken token)
     {
@@ -779,6 +789,8 @@ internal static class WindowsTools
                 double start=scroll.CurrentVerticalScrollPercent;
                 bool up=proposal.Value=="up";
                 if(!up && proposal.Value!="down") throw new ArgumentException("Invalid direction");
+                if(scroll.CurrentVerticallyScrollable==0 || (up?start<=0:start>=100))
+                    throw new InvalidOperationException(up?"Already at the top or not scrollable.":"Already at the bottom or not scrollable.");
                 RequireFocus(view.Handle,token);
                 scroll.Scroll(ScrollAmount.ScrollAmount_NoAmount,up?ScrollAmount.ScrollAmount_LargeDecrement:ScrollAmount.ScrollAmount_LargeIncrement);
                 await Wait(()=>up?scroll.CurrentVerticalScrollPercent<start:scroll.CurrentVerticalScrollPercent>start,token);

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Controls;
 using OyeClicky;
 
@@ -19,14 +20,30 @@ sealed partial class Assistant
     [System.Runtime.InteropServices.DllImport("user32")] static extern nint GetDC(nint window);
     [System.Runtime.InteropServices.DllImport("user32")] static extern int ReleaseDC(nint window,nint dc);
     [System.Runtime.InteropServices.DllImport("gdi32")] static extern uint GetPixel(nint dc,int x,int y);
+    [System.Runtime.InteropServices.DllImport("gdi32")] static extern nint CreateCompatibleDC(nint dc);
+    [System.Runtime.InteropServices.DllImport("gdi32")] static extern nint CreateCompatibleBitmap(nint dc,int width,int height);
+    [System.Runtime.InteropServices.DllImport("gdi32")] static extern nint SelectObject(nint dc,nint bitmap);
+    [System.Runtime.InteropServices.DllImport("gdi32")] static extern bool DeleteObject(nint bitmap);
+    [System.Runtime.InteropServices.DllImport("gdi32")] static extern bool DeleteDC(nint dc);
+    [System.Runtime.InteropServices.DllImport("gdi32")] static extern bool BitBlt(nint destination,int x,int y,int width,int height,
+        nint source,int sourceX,int sourceY,uint operation);
     [System.Runtime.InteropServices.DllImport("dwmapi")] static extern int DwmFlush();
 
     static uint Pixel(System.Drawing.Point position)
     {
         nint screen=GetDC(0);
         if(screen==0) return uint.MaxValue;
-        try { return GetPixel(screen,position.X,position.Y); }
-        finally { ReleaseDC(0,screen); }
+        nint copy=CreateCompatibleDC(screen),bitmap=CreateCompatibleBitmap(screen,1,1),old=0;
+        try {
+            if(copy==0 || bitmap==0) return uint.MaxValue;
+            old=SelectObject(copy,bitmap);
+            return BitBlt(copy,0,0,1,1,screen,position.X,position.Y,0x40CC0020)?GetPixel(copy,0,0):uint.MaxValue;
+        } finally {
+            if(old!=0 && old!=-1) SelectObject(copy,old);
+            if(bitmap!=0) DeleteObject(bitmap);
+            if(copy!=0) DeleteDC(copy);
+            ReleaseDC(0,screen);
+        }
     }
 
     async Task VerifyDrawing(nint hwnd,Action<string> log)
@@ -48,13 +65,26 @@ sealed partial class Assistant
         double dispatch=compile.Elapsed.TotalMilliseconds;
         await Task.Delay(400);
         DwmFlush();
-        uint drawn=Pixel(origin),uncovered=Pixel(blank);
+        uint excludedPaint=Pixel(origin),drawn,uncovered;
+        if(!SetWindowDisplayAffinity(visuals.Handle,0))
+            throw new IOException("Hosted rendering probe could not sample the desktop surface.");
+        try {
+            await Task.Delay(200);
+            DwmFlush();
+            drawn=Pixel(origin);
+            uncovered=Pixel(blank);
+        } finally {
+            if(!SetWindowDisplayAffinity(visuals.Handle,0x11))
+                throw new IOException("Hosted rendering probe could not restore capture exclusion.");
+        }
         if(!visuals.Visible || !visuals.Excluded || WindowFromPoint(origin)!=hit || foreground!=GetForegroundWindow())
             throw new InvalidOperationException("Visual scene took focus, blocked a click, or could be captured.");
-        if(drawn!=uint.MaxValue && background!=uint.MaxValue && (drawn==background || clear!=uncovered))
-            throw new InvalidOperationException($"Visual scene pixel verification failed: {background:X8}->{drawn:X8}, clear {clear:X8}->{uncovered:X8}");
+        bool desktopPixels=drawn!=uint.MaxValue && background!=uint.MaxValue && drawn!=background;
+        if(desktopPixels && ((clear!=uint.MaxValue && uncovered!=clear) || excludedPaint!=background))
+            throw new InvalidOperationException($"Visual scene desktop mask failed: {background:X8}->{excludedPaint:X8}->{drawn:X8}, clear {clear:X8}->{uncovered:X8}");
         using var process=Process.GetCurrentProcess();
         long frames=visuals.Frames;
+        var initialCpu=process.TotalProcessorTime;
         var interval=Stopwatch.StartNew();
         await Task.Delay(2200);
         process.Refresh();
@@ -63,11 +93,18 @@ sealed partial class Assistant
         var rendered=new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
         await visuals.RenderBitmap(rendered);
         if(rendered.PixelWidth<=0 || rendered.PixelHeight<=0) throw new IOException("Drawing bitmap was empty.");
+        byte[] pixels=(await rendered.GetPixelsAsync()).ToArray();
+        int painted=0,transparent=0;
+        for(int i=3;i<pixels.Length;i+=4) {
+            if(pixels[i]==0) transparent++;
+            if(pixels[i]>0 && pixels[i-1]>pixels[i-3]+24) painted++;
+        }
+        if(painted<100 || transparent<100) throw new InvalidOperationException($"Drawing surface was not transparent and painted ({painted}/{transparent}).");
         if(!visuals.Edit("undo",bounds) || visuals.Visible || !visuals.Edit("redo",bounds) || !visuals.Visible)
             throw new InvalidOperationException("Drawing history did not restore the scene.");
         StopVisuals();
         if(visuals.Visible || visuals.Scene.Objects.Length!=0) throw new InvalidOperationException("Stop left a drawing active.");
-        log($"Visual scene verified click-through, export, undo/redo and stop. Dispatch {dispatch:F1} ms, {rate:F1} render callbacks/s, {process.WorkingSet64/1048576d:F1} MiB, desktop pixels {(drawn==uint.MaxValue?"unavailable":"verified")}");
+        log($"Visual scene verified click-through, export, undo/redo and stop. Dispatch {dispatch:F1} ms, {rate:F1} render callbacks/s, {Diagnostics.Cpu(process.TotalProcessorTime-initialCpu,interval.Elapsed,Environment.ProcessorCount):F2}% CPU, {process.WorkingSet64/1048576d:F1} MiB, desktop pixels {(desktopPixels?"verified":"unavailable")}");
     }
 
     // A dedicated run on an ephemeral hosted runner. Never persist screen content.
@@ -94,6 +131,17 @@ sealed partial class Assistant
             ClearPin();
             if(marker.AppWindow.IsVisible) throw new InvalidOperationException("Highlight did not clear");
             Log("Independent UIA highlight verified with cursor tracking off");
+            var originalClipboard=Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+            if(originalClipboard.AvailableFormats.Count==0) {
+                using(var paste=ClipboardPaste.TrySet(hwnd,"Temporary Unicode café पुणे") ??
+                    throw new IOException("An empty clipboard did not support staging.")) {
+                    var staged=await Windows.ApplicationModel.DataTransfer.Clipboard.GetContent().GetTextAsync();
+                    if(staged!="Temporary Unicode café पुणे") throw new InvalidOperationException("Temporary paste text was changed.");
+                }
+                if(Windows.ApplicationModel.DataTransfer.Clipboard.GetContent().Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+                    throw new InvalidOperationException("Temporary text remained after restoring empty clipboard.");
+                Log("Clipboard stage and restoration verified on an empty clipboard");
+            }
             try { await VerifyDrawing(hwnd,Log); }
             catch(Exception ex) { Log("Visual scene failure "+ex.Message); throw; }
             using var proc=Process.GetCurrentProcess();

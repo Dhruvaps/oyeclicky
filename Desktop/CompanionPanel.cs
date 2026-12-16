@@ -380,7 +380,7 @@ sealed partial class Assistant
     void BeginUsage()
     {
         usage.ClearTask();
-        usageText.Text="Task  0 Codex tokens reported";
+        usageText.Text=$"Task  0 Codex tokens reported\nThis app session  {usage.SessionTotal.TotalTokens:N0} tokens";
     }
 
     void ShowUsage(string thread,CodexUsage update)

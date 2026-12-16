@@ -18,6 +18,22 @@ static class BrowserCheck
         File.WriteAllText(page,"""
             <!doctype html><title>OyeClicky test form</title>
             <label>Test field <input aria-label="Test field"></label>
+            <p id="typing-time">Typing timing pending</p>
+            <script>
+              let firstInput;
+              const field = document.querySelector('input');
+              field.addEventListener('input', () => {
+                if (!field.value) firstInput = undefined;
+                else {
+                  firstInput ??= performance.now();
+                  if (field.value.length === 500) {
+                    document.querySelector('#typing-time').textContent =
+                      'Typing DOM ms ' + (performance.now() - firstInput).toFixed(1);
+                    firstInput = undefined;
+                  }
+                }
+              });
+            </script>
             <button onclick="document.title='Accepted input '+document.querySelector('input').value">Accept entry</button>
             <button ondblclick="document.title='Double-click received'">Open by double-click</button>
             <button id="source" style="touch-action:none; user-select:none">Drag source</button>
@@ -126,7 +142,8 @@ static class BrowserCheck
                 var metrics=new List<string>();
                 await WindowsTools.BenchmarkText(fieldView,Target(fieldView,"Test field",50004),sample,batch,
                     (stage,ms)=>metrics.Add($"{stage}={ms:F1}ms"),token);
-                Console.WriteLine($"Native benchmark 500 characters {(batch?"batched":"per-key")} {string.Join(" ",metrics)}");
+                string timing=Inspect().Controls.FirstOrDefault(c=>c.Name.StartsWith("Typing DOM ms",StringComparison.Ordinal))?.Name??"DOM timing unavailable";
+                Console.WriteLine($"Native benchmark 500 characters {(batch?"batched":"per-key")} {string.Join(" ",metrics)} {timing}");
             }
             var verifyView=Inspect();
             var verifyControl=Target(verifyView,"Verify state change",50000);
@@ -197,11 +214,15 @@ static class BrowserCheck
                     measure:(stage,ms)=>calculatorMetrics.Add($"{stage}={ms:F1}ms"));
             }
             catch(Exception ex) { throw new InvalidOperationException($"Calculator native sequence ended at {Display()}",ex); }
+            multiAction.Stop();
             if(!keyed.Contains("8820") || Display()!="Display is 8820")
                 throw new Exception("Native Calculator key sequence did not verify 8820");
             Console.WriteLine($"Native benchmark Calculator batch {string.Join(" ",calculatorMetrics)} total={multiAction.Elapsed.TotalMilliseconds:F1}ms, verified 8820");
             var changed=Inspect();
             var document=changed.Controls.First(x=>x.Kind==50030);
+            await WindowsTools.PrepareScrollCheck(changed,document,token);
+            changed=Inspect();
+            document=changed.Controls.First(x=>x.Kind==50030);
             await WindowsTools.Act(changed,document,new Proposal("scroll",document.Id,"down",""),token);
             Console.WriteLine("UIA scroll verified");
             string scrolled=await WindowsTools.RunRoutine(Routine.Parse("Scroll down")!,hwnd,token);
