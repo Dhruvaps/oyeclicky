@@ -131,19 +131,9 @@ sealed partial class Assistant
             ClearPin();
             if(marker.AppWindow.IsVisible) throw new InvalidOperationException("Highlight did not clear");
             Log("Independent UIA highlight verified with cursor tracking off");
-            var originalClipboard=Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
-            if(originalClipboard.AvailableFormats.Count==0) {
-                using(var paste=ClipboardPaste.TrySet(hwnd,"Temporary Unicode café पुणे") ??
-                    throw new IOException("An empty clipboard did not support staging.")) {
-                    var staged=await Windows.ApplicationModel.DataTransfer.Clipboard.GetContent().GetTextAsync();
-                    if(staged!="Temporary Unicode café पुणे") throw new InvalidOperationException("Temporary paste text was changed.");
-                }
-                if(Windows.ApplicationModel.DataTransfer.Clipboard.GetContent().Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
-                    throw new InvalidOperationException("Temporary text remained after restoring empty clipboard.");
-                Log("Clipboard stage and restoration verified on an empty clipboard");
-            }
             try { await VerifyDrawing(hwnd,Log); }
             catch(Exception ex) { Log("Visual scene failure "+ex.Message); throw; }
+            Log(ClipboardPaste.Probe(hwnd));
             using var proc=Process.GetCurrentProcess();
             var cpu=proc.TotalProcessorTime;
             var clock=Stopwatch.StartNew();
@@ -219,7 +209,7 @@ sealed partial class Assistant
                 proc.Refresh();
                 Log($"Capture soak after cleanup {proc.HandleCount} handles and {proc.PrivateMemorySize64/1048576.0:F1} MiB private");
             }
-        } catch (Exception ex) { Log($"probe unavailable {ex.GetType().Name} {ex.HResult:X8}"); }
+        } catch (Exception ex) { Log($"probe unavailable {ex.GetType().Name} {ex.HResult:X8}: {ex.Message}"); }
         finally { panel!.Close(); }
     }
 }

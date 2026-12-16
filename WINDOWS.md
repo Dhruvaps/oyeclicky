@@ -138,3 +138,30 @@ Keep the relevant app visible and enable screen sharing before AI-guided annotat
 | Drawing input | Turn on **Draw with mouse**, add a pen stroke and a shape, and turn it off. | Input intercepts only in drawing mode, and clicks reach the underlying app afterward. |
 
 For a live token comparison, repeat the same prompt and screen state in a fresh chat on each release and record input, cached input and output. Check that **Codex token usage** reports zero Codex tokens for the local Calculator request. Run a consented Indian English WAV corpus with the existing --voice-benchmark command and measure end-of-speech to first audible response on the laptop separately. To measure presentation, run a local compositor or PresentMon trace during a 60-second animated scene at 3440×1440. Record 2D, 3D and idle separately and repeat at mixed DPI. Run a two-hour session with repeated capture, model playback and drawing edits, and export redacted diagnostics if working set or handles keep increasing.
+
+With the official PresentMon console executable on PATH, start the animation first, then record the app's presentation events. Repeat with the same window layout for a 2D animation.
+
+```powershell
+PresentMon.exe --process_name OyeClicky.exe --timed 60 --terminate_after_timed --output_file "$env:USERPROFILE\Downloads\OyeClicky-3D.csv"
+Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber
+Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution
+```
+
+For the two-hour soak, leave this sampler running in a second PowerShell window while repeating the validation tasks. Stop it with Ctrl+C if the app exits early.
+
+```powershell
+$log = Join-Path $env:USERPROFILE 'Downloads\OyeClicky-soak.csv'
+$until = (Get-Date).AddHours(2)
+while ((Get-Date) -lt $until) {
+    $p = Get-Process OyeClicky -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (!$p) { break }
+    [pscustomobject]@{
+        Time = (Get-Date).ToString('o')
+        CpuSeconds = $p.CPU
+        WorkingSetMiB = [math]::Round($p.WorkingSet64 / 1MB, 1)
+        PrivateMiB = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
+        Handles = $p.HandleCount
+    } | Export-Csv -LiteralPath $log -Append -NoTypeInformation
+    Start-Sleep -Seconds 5
+}
+```

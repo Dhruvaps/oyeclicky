@@ -98,6 +98,36 @@ internal sealed class ClipboardPaste : IDisposable
         foreach(var (_,data) in saved) if(data!=0) GlobalFree(data);
     }
 
+    // Only called by the disposable hosted Windows integration probe.
+    internal static string Probe(nint owner)
+    {
+        const string sample="Temporary Unicode café पुणे";
+        try {
+            string? original=ReadText();
+            using(var lease=TrySet(owner,sample)) {
+                if(lease==null) return "Clipboard probe skipped: clipboard is busy or has unsupported formats";
+                if(ReadText()!=sample) throw new IOException("Temporary clipboard text did not round-trip.");
+            }
+            if(ReadText()!=original) throw new IOException("The clipboard did not match its original content after paste.");
+            return "Clipboard stage and restoration verified";
+        } catch(IOException ex) { return "Clipboard probe failed: "+ex.Message; }
+
+        string? ReadText()
+        {
+            if(!OpenClipboard(owner)) throw new IOException("Unable to read the hosted clipboard.");
+            try {
+                nint data=GetClipboardData(Unicode);
+                if(data==0) return null;
+                var count=GlobalSize(data);
+                if(count==0 || count>MaxSnapshot) throw new IOException("Invalid clipboard data.");
+                nint pointer=GlobalLock(data);
+                if(pointer==0) throw new IOException("Unable to read clipboard memory.");
+                try { return Marshal.PtrToStringUni(pointer,(int)count/2).TrimEnd('\0'); }
+                finally { GlobalUnlock(data); }
+            } finally { CloseClipboard(); }
+        }
+    }
+
     static nint Allocate(byte[] bytes)
     {
         nint data=GlobalAlloc(2,(nuint)bytes.Length);
