@@ -23,7 +23,7 @@ internal static class WindowsTools
     [DllImport("user32")] static extern nint GetForegroundWindow();
     [DllImport("user32")] static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(nint h, out int pid);
-    [DllImport("user32")] static extern int GetWindowTextW(nint h, StringBuilder b,int length);
+    [DllImport("user32",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int GetWindowTextW(nint h, StringBuilder b,int length);
     [DllImport("user32")] static extern uint SendInput(uint count,Input[] inputs,int size);
     [StructLayout(LayoutKind.Explicit,Size=40)]
     struct Input {

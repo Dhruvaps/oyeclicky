@@ -10,7 +10,7 @@ sealed partial class Assistant
 {
     [DllImport("user32")] static extern nint GetForegroundWindow();
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(nint h, out int pid);
-    [DllImport("user32")] static extern int GetWindowTextW(nint h, StringBuilder text, int capacity);
+    [DllImport("user32",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int GetWindowTextW(nint h, StringBuilder text, int capacity);
     [DllImport("user32")] static extern nint MonitorFromPoint(System.Drawing.Point p, uint flags);
     [DllImport("shcore")] static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
     [DllImport("user32")] static extern bool SetWindowDisplayAffinity(nint window, uint value);

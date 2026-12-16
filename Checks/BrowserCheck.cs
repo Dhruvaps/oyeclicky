@@ -35,10 +35,11 @@ static class BrowserCheck
             }
             Console.WriteLine($"Test Chrome: {proc.MainWindowTitle}");
             if(hwnd==0) throw new Exception("No Chrome window");
-            SetForegroundWindow(hwnd);
+            bool foreground=SetForegroundWindow(hwnd);
             await Task.Delay(600,token);
             WindowView Inspect() => WindowsTools.Inspect(hwnd,token);
             var initial=Inspect();
+            Console.WriteLine($"UIA app {initial.App}, title matches={initial.Title==proc.MainWindowTitle}, foreground={hwnd==GetForegroundWindow()}, activation={foreground}, controls={initial.Controls.Count}");
             if(hwnd!=GetForegroundWindow() || initial.App!="chrome" || !initial.Title.Contains("OyeClicky test form"))
                 throw new InvalidOperationException("Chrome did not focus the test form");
             ControlRef Target(WindowView v,string name,int kind) => v.Controls.FirstOrDefault(x=>x.Name==name && x.Kind==kind)
