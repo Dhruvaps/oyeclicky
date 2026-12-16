@@ -108,7 +108,8 @@ public sealed class CodexClient : IDisposable, IAsyncDisposable
         var result=await Call(existing==null?"thread/start":"thread/resume",args);
         return result.GetProperty("thread").GetProperty("id").GetString()!;
     }
-    public async Task<Proposal> Ask(string thread,string message,string? image,Action<string> emit)
+    public async Task<Proposal> Ask(string thread,string message,string? image,Action<string> emit,
+        Action<CodexUsage>? usage=null)
     {
         var input=new List<object>{new{type="text",text=message}};
         if(image!=null) input.Add(new{type="image",url=image});
@@ -128,6 +129,7 @@ public sealed class CodexClient : IDisposable, IAsyncDisposable
         }
         while(true) {
             var x=pending.TryDequeue(out var note)?note:await Next();
+            if(usage!=null && CodexUsage.Read(x,thread) is { } update) usage(update);
             string? method=x.TryGetProperty("method",out var name)?name.GetString():null;
             if (method=="error" && x.TryGetProperty("params",out var notification) &&
                 notification.TryGetProperty("threadId",out var failedThread) && failedThread.GetString()==thread &&

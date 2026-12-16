@@ -17,7 +17,10 @@ static class DesktopCheck
         }
 
         await Check("Open Windows File Explorer");
-        if (calculatorInstalled) await Check("Open Calculator");
+        if (calculatorInstalled) {
+            await Check("Open Calculator");
+            await Check("Open Calculator and calculate 245 × 36");
+        }
         else {
             Console.WriteLine("Calculator skipped: Windows Calculator AppX package is absent");
             try {

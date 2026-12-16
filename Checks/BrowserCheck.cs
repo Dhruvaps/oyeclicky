@@ -50,6 +50,34 @@ static class BrowserCheck
             <button onclick="document.querySelector('#verification').textContent='Confirmed without a title change'">Verify state change</button>
             <output id="verification">Awaiting click</output>
             <details><summary>Fixture menu</summary><p>Menu content</p></details>
+            <section aria-label="Calculator fixture">
+              <button id="calcDisplay" aria-label="Display is 0">0</button>
+              <button onclick="calculateKey('2')">Digit two</button>
+              <button onclick="calculateKey('4')">Digit four</button>
+              <button onclick="calculateKey('5')">Digit five</button>
+              <button onclick="calculateKey('*')">Multiply</button>
+              <button onclick="calculateKey('3')">Digit three</button>
+              <button onclick="calculateKey('6')">Digit six</button>
+              <button onclick="calculateKey('Enter')">Equals</button>
+              <script>
+                let shown='0', left=null;
+                function calculateKey(key) {
+                  if (key==='Escape') { shown='0'; left=null; }
+                  else if (key==='*') { left=Number(shown); shown='0'; }
+                  else if (key==='Enter' && left!==null) { shown=String(left*Number(shown)); left=null; }
+                  else if (/^[0-9]$/.test(key)) shown=shown==='0'?key:shown+key;
+                  const display=document.querySelector('#calcDisplay');
+                  display.textContent=shown;
+                  display.setAttribute('aria-label','Display is '+shown);
+                }
+                document.addEventListener('keydown',event=>{
+                  if (/^[0-9*]$/.test(event.key) || ['Enter','Escape'].includes(event.key)) {
+                    event.preventDefault();
+                    calculateKey(event.key);
+                  }
+                });
+              </script>
+            </section>
             <main style="height:3200px">Scrolling content</main>
             """);
         var launch=new ProcessStartInfo(WindowsTools.Program("chrome")) {UseShellExecute=false};
@@ -132,6 +160,29 @@ static class BrowserCheck
             }
             if(!Inspect().Title.Contains("Drop received")) throw new Exception("Drag outcome failed");
             Console.WriteLine("Verified custom control drag outcome");
+            var calculation=Calculation.Parse("Open Calculator and calculate 245 × 36")!;
+            string? Display() => Inspect().Controls.FirstOrDefault(c=>c.Name.StartsWith("Display is ",StringComparison.Ordinal))?.Name;
+            using(var authorization=new TaskAuthorization(DesktopMode.AssistedDrive,"Calculate 245 × 36 in Chrome",null,token)) {
+                foreach(var (buttonName,display) in new[]{
+                    ("Digit two","2"),("Digit four","24"),("Digit five","245"),("Multiply","0"),
+                    ("Digit three","3"),("Digit six","36"),("Equals","8820")
+                }) {
+                    var current=Inspect();
+                    var item=Target(current,buttonName,50000);
+                    var click=new Proposal("click",item.Id,"Display is "+display,"");
+                    var desktop=WindowsTools.TaskTarget(hwnd,token);
+                    if(authorization.Evaluate(new(click,desktop,item.Name,item.Parent,Grounded:true))!=TaskPermission.Authorized)
+                        throw new Exception("Ordinary Calculator action asked for approval");
+                    WindowsTools.VerifyTaskTarget(desktop,token);
+                    await WindowsTools.Act(current,item,click,token);
+                }
+            }
+            if(Display()!="Display is 8820") throw new Exception("Dynamic Calculator steps did not verify 8820");
+            Console.WriteLine("Verified 8820 through dynamically scoped native clicks without additional authorization");
+            var keyed=await WindowsTools.EnterCalculation(hwnd,calculation,Display,"test",token);
+            if(!keyed.Contains("8820") || Display()!="Display is 8820")
+                throw new Exception("Native Calculator key sequence did not verify 8820");
+            Console.WriteLine("Verified Calculator native keystrokes and display readback");
             var changed=Inspect();
             var document=changed.Controls.First(x=>x.Kind==50030);
             await WindowsTools.Act(changed,document,new Proposal("scroll",document.Id,"down",""),token);

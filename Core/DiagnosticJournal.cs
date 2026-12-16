@@ -5,7 +5,7 @@ namespace OyeClicky;
 public enum JournalEvent
 {
     Started, Display, VoiceStarted, VoicePartial, VoiceFinal, VoiceFailed, TaskStarted, ThreadRecovered,
-    ToolProposed, ControlLocated, ToolStarted, ToolVerified, TaskVerified, TaskFailed, Cancelled, FirstReply, Exported
+    ToolProposed, ControlLocated, ToolStarted, ToolVerified, TaskVerified, TaskFailed, Cancelled, FirstReply, Exported, AuthorizationDecision, AuthorizationGranted, AuthorizationRevoked, TokenUsage
 }
 
 // Deliberately accepts only enumerated events, numbers and timing.

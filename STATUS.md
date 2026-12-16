@@ -1,5 +1,9 @@
 # OyeClicky status
 
+## Physical laptop acceptance at da7e7a8
+
+The user confirmed all six retests passed on the physical Windows laptop. Notepad typing, ChatGPT Share highlighting, spoken Stop, conversation recovery, contextual follow-up and complex automation form the working baseline. During Calculator use, repeated approvals for individual digits exposed the next usability issue.
+
 ## Reliability and desktop companion build
 
 The unsigned Windows x64 artifact at `da7e7a8` passed Windows compilation, launch and exit, 51 regression checks, real app-server missing-thread recovery, sign-in handoff, both capture backends, one minute of repeated preview capture, independent UI Automation highlighting, and local speech and cancellation tests. SHA-256 `de70573cd9075fe996f324b9db4cf1c7326c5707207ae890ee75ef56fcecc4dd`. [Download](https://github.com/Dhruvaps/oyeclicky/actions/runs/49737734098/artifacts/16970443274) · [Windows CI](https://github.com/Dhruvaps/oyeclicky/actions/runs/49737734098)
@@ -8,7 +12,7 @@ The same build passed isolated Chrome and desktop integration. Windows verified 
 
 The compact panel includes an expandable conversation view, collapsible advanced diagnostics, a recording waveform and locally saved system, light and dark theme choices. Assisted Drive checks selected model-proposed opens, named-window switches and scrolling against the user request. Clicks, typing, drag and arbitrary shortcuts require review. Screen observations begin with accessibility when useful, and capture an image when the named control has no matching label or the model requests visual context.
 
-Retest modern Notepad tabs, ChatGPT Share, spoken Stop, and resumed chats on the laptop. Connected Codex testing from this cloud host is blocked by HTTP 403. Calculator arithmetic, broader visual-only interaction, opt-in hands-free mode, system tray, installer and update infrastructure, true presented FPS, Indian English WER, and a long-duration laptop soak remain open. The paced ASR harness and the hosted soak are documented. The separate soak ran for 61.6 seconds and previewed 27 frames, with working set ending at 154.2 MiB after a 160.2 MiB peak. [Benchmarks](BENCHMARK_RESULTS.md) · [Windows instructions](WINDOWS.md)
+The six physical retests above supersede the earlier open acceptance items. Connected Codex testing from this cloud host is blocked by HTTP 403. Calculator arithmetic, broader visual-only interaction, opt-in hands-free mode, system tray, installer and update infrastructure, true presented FPS, Indian English WER, and a long-duration laptop soak remain open. The paced ASR harness and the hosted soak are documented. The separate soak ran for 61.6 seconds and previewed 27 frames, with working set ending at 154.2 MiB after a 160.2 MiB peak. [Benchmarks](BENCHMARK_RESULTS.md) · [Windows instructions](WINDOWS.md)
 
 ## Laptop acceptance at 3aff7d0
 

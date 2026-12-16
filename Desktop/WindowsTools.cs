@@ -265,6 +265,49 @@ internal static class WindowsTools
             ?? throw new FileNotFoundException("Chrome is not installed at a standard path."),
         _=>throw new InvalidOperationException("Application is not allowed")
     };
+    public static DesktopTarget TaskTarget(nint handle,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        int pid=Pid(handle);
+        if(pid<=0 || pid==Environment.ProcessId || !IsWindowVisible(handle))
+            throw new InvalidOperationException("The target window is no longer available.");
+        using var process=Process.GetProcessById(pid);
+        string app=process.ProcessName;
+        string title=Name(handle);
+        string? site = app.Equals("chrome",StringComparison.OrdinalIgnoreCase) ||
+            app.Equals("msedge",StringComparison.OrdinalIgnoreCase) || app.Equals("firefox",StringComparison.OrdinalIgnoreCase)
+            ? BrowserSite(app,handle,title,token) : null;
+        return new(handle,pid,app,title,site);
+    }
+
+    static string BrowserSite(string app,nint handle,string title,CancellationToken token)
+    {
+        var client=Client();
+        foreach(var element in Elements(client,handle,token).Take(45)) {
+            if(element.CurrentControlType!=50004 ||
+                !(element.CurrentName.Contains("address",StringComparison.OrdinalIgnoreCase) ||
+                  element.CurrentAutomationId=="urlbar-input")) continue;
+            if(element.GetCurrentPattern(10002) is not IUIAutomationValuePattern pattern) continue;
+            string address=pattern.CurrentValue ?? "";
+            if(address.Length==0) return "blank";
+            if(address.StartsWith("file:",StringComparison.OrdinalIgnoreCase)) return "file";
+            if(address.StartsWith(app+":",StringComparison.OrdinalIgnoreCase) ||
+                address.StartsWith("about:",StringComparison.OrdinalIgnoreCase)) return "internal:"+title;
+            if(!address.Contains("://",StringComparison.Ordinal)) address="https://"+address;
+            if(Uri.TryCreate(address,UriKind.Absolute,out var url) && url.Scheme is "http" or "https")
+                return $"{url.Scheme}://{url.IdnHost}:{url.Port}";
+        }
+        return "unconfirmed:"+title;
+    }
+
+    public static void VerifyTaskTarget(DesktopTarget approved,CancellationToken token)
+    {
+        if(!approved.IsWindow) return;
+        var current=TaskTarget(approved.Handle,token);
+        if(!approved.SameScope(current) || approved.Title!=current.Title)
+            throw new InvalidOperationException("The approved window or page changed. Inspect it again before continuing.");
+    }
+
     public static async Task<nint> Open(string value,CancellationToken token)
     {
         string exe=Program(value);
@@ -325,6 +368,10 @@ internal static class WindowsTools
     {
         token.ThrowIfCancellationRequested();
         switch(routine.Action) {
+            case "calculate":
+                var calculation=Calculation.Parse("calculate "+routine.Text)
+                    ?? throw new InvalidOperationException("Unsupported Calculator expression.");
+                return await Calculate(calculation,token);
             case "open":
                 await Open(routine.App,token);
                 return $"Opened {routine.App}.";
@@ -380,6 +427,52 @@ internal static class WindowsTools
                 throw new InvalidOperationException("No accessible scrollable document in this window.");
             default: throw new InvalidOperationException("Unsupported routine");
         }
+    }
+
+    public static async Task<string> Calculate(Calculation calculation,CancellationToken token)
+    {
+        calculation.Evaluate();
+        nint handle=FindApp("calculator");
+        if(handle==0) handle=await Open("calculator",token);
+        var view=Inspect(handle,token);
+        await Focus(view,token);
+
+        // Alt+1 requests Standard mode; Escape clears the active calculation.
+        Keys(handle,token,18,49);
+        await Task.Delay(200,token);
+        return await EnterCalculation(handle,calculation,ReadDisplay,"Calculator",token);
+
+        string? ReadDisplay()
+        {
+            if(Pid(handle)!=view.Pid || !IsApp(handle,"calculator"))
+                throw new InvalidOperationException("Calculator changed during the operation.");
+            var elements=Elements(Client(),handle,token);
+            return elements.FirstOrDefault(element=>element.CurrentAutomationId=="CalculatorResults")?.CurrentName;
+        }
+    }
+
+    internal static async Task<string> EnterCalculation(nint handle,Calculation calculation,Func<string?> readDisplay,
+        string app,CancellationToken token)
+    {
+        decimal expected=calculation.Evaluate();
+        bool DisplayMatches(decimal number) {
+            RequireFocus(handle,token);
+            var label=readDisplay();
+            return Calculation.MatchesDisplay(label,number,System.Globalization.CultureInfo.CurrentCulture) ||
+                Calculation.MatchesDisplay(label,number,System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+        }
+
+        Keys(handle,token,27);
+        await Wait(()=>DisplayMatches(0),token);
+        foreach(char digit in calculation.Left.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            Keys(handle,token,(ushort)digit);
+        Keys(handle,token,calculation.Operator switch { "*" => (ushort)106, "+" => 107, "-" => 109, "/" => 111,
+            _ => throw new ArgumentException("Unsupported operator") });
+        foreach(char digit in calculation.Right.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            Keys(handle,token,(ushort)digit);
+        Keys(handle,token,13);
+        await Wait(()=>DisplayMatches(expected),token);
+        return $"{calculation.Expression} = {expected:0.##############}. Verified on the {app} display.";
     }
 
     static void TextInput(nint window,string text,CancellationToken token)

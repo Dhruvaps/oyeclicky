@@ -10,6 +10,7 @@ public sealed record Routine(string Action, string App, string Text)
 {
     public static Routine? Parse(string prompt)
     {
+        if (Calculation.Parse(prompt) is { } calc) return new("calculate","calculator",calc.Expression);
         var command = prompt.Trim().TrimEnd('.', '!', '?').Trim();
         const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         var match = Regex.Match(command, @"^open (?:(?:windows|the) )*(file explorer|explorer|calculator|notepad|(?:google )?chrome)$", options);
@@ -32,6 +33,7 @@ public sealed record Routine(string Action, string App, string Text)
 
     public string Description => Action switch {
         "type" => $"Open a blank Notepad document and type\n{Text}",
+        "calculate" => $"Open Calculator and calculate {Text}",
         "search" => $"Open a Chrome tab and send this query to Google\n{Text}",
         "scroll" => $"Scroll the active document {Text}",
         _ => $"{Action} {App}"
@@ -89,36 +91,6 @@ public sealed record WindowLabel(int Id, string App, string Title)
         return Contains(App) || Contains(Title) ||
             (Title.Contains("ChatGPT", StringComparison.OrdinalIgnoreCase) && Contains("ChatGPT")) ||
             (App.Equals("explorer", StringComparison.OrdinalIgnoreCase) && Contains("File Explorer"));
-    }
-}
-
-public sealed class ActionScope(string request, nint initialWindow)
-{
-    public bool Permits(Proposal action, nint currentWindow, WindowLabel? window)
-    {
-        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
-        return action.Action switch {
-            "open" => AllowsOpen(action.Value),
-            "scroll" => action.Value is "up" or "down" &&
-                Regex.IsMatch(request, @"\bscroll (?:the page )?" + action.Value + @"\b", options) &&
-                (currentWindow!=0 && currentWindow==initialWindow || window?.IsNamedIn(request)==true),
-            "switchWindow" => window?.IsNamedIn(request)==true &&
-                Regex.IsMatch(request, @"\b(?:switch to|activate|focus|bring up)\b", options),
-            _ => false
-        };
-    }
-
-    bool AllowsOpen(string app)
-    {
-        string pattern = app switch {
-            "chrome" => "(?:google )?chrome",
-            "explorer" => "(?:windows )?(?:file )?explorer",
-            "notepad" => "(?:windows )?notepad",
-            "calculator" => "(?:windows )?calculator",
-            _ => ""
-        };
-        return pattern.Length>0 && Regex.IsMatch(request, @"(?:^|\band\s+|[;,]\s*)open (?:the )?" + pattern + @"\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 }
 

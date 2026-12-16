@@ -84,16 +84,69 @@ var tests = new (string Name, Func<bool> Run)[] {
         !Proposal.NeedsImageForControl("Show me the Share button in ChatGPT",["Share conversation"])),
     ("application intent uses bounded name", () => new WindowLabel(1,"chrome","ChatGPT — Google Chrome").IsNamedIn("Show me Share in ChatGPT") &&
         !new WindowLabel(1,"calc","Calculator").IsNamedIn("Recalculate a number")),
-    ("model action scope", () => {
-        var scope = new ActionScope("Open Chrome and scroll down",42);
-        return scope.Permits(new("open",0,"chrome",""),0,null) &&
-            scope.Permits(new("scroll",1,"down",""),42,null) &&
-            !scope.Permits(new("scroll",1,"up",""),42,null) &&
-            !scope.Permits(new("scroll",1,"down",""),43,new(1,"notepad","Untitled")) &&
-            !scope.Permits(new("click",1,"",""),42,new(1,"chrome","Test")) &&
-            !scope.Permits(new("open",0,"notepad",""),42,null) &&
-            DesktopPolicy.Decide(DesktopMode.AssistedDrive,null,true)==Permission.Execute &&
-            DesktopPolicy.Decide(DesktopMode.Guide,null,true)==Permission.Denied;
+    ("direct calculator authorization", () => {
+        using var auth=new TaskAuthorization(DesktopMode.AssistedDrive,"Open Calculator and calculate 245 × 36",null,CancellationToken.None);
+        var launch=new DesktopTarget(0,0,"calculator","Calculator");
+        var window=new DesktopTarget(42,13,"CalculatorApp","Calculator");
+        if(auth.Evaluate(new(new("open",0,"calculator",""),launch))!=TaskPermission.Authorized) return false;
+        auth.BindLaunch(launch,window);
+        return new[]{"Two","Four","Five","Multiply by","Three","Six","Equals"}.All(label=>
+            auth.Evaluate(new(new("click",1,"",""),window,label,"Number pad",Grounded:true))==TaskPermission.Authorized);
+    }),
+    ("dynamic scoped inputs and sensitive actions", () => {
+        var target=new DesktopTarget(42,13,"writer","Untitled");
+        using var auth=new TaskAuthorization(DesktopMode.AssistedDrive,"Type hello and scroll down",target,CancellationToken.None);
+        return auth.Evaluate(new(new("type",1,"hello",""),target,"Document","Editor",Grounded:true))==TaskPermission.Authorized &&
+            auth.Evaluate(new(new("key",0,"Ctrl+F",""),target,Grounded:true))==TaskPermission.Authorized &&
+            auth.Evaluate(new(new("click",2,"",""),target,"Send message","Dialog",Grounded:true))==TaskPermission.ConfirmAction &&
+            auth.Evaluate(new(new("key",0,"Enter",""),target,Grounded:true))==TaskPermission.ConfirmAction &&
+            auth.Evaluate(new(new("click",2,"",""),target,"Delete file","Files",Grounded:true))==TaskPermission.ConfirmAction;
+    }),
+    ("single grant and revoke across browser scopes", () => {
+        var page=new DesktopTarget(10,3,"chrome","Dashboard","https://example.test");
+        var next=page with {Title="Another site",Site="https://other.test"};
+        var step=new Proposal("click",1,"","");
+        using var auth=new TaskAuthorization(DesktopMode.AssistedDrive,"Sort the dashboard in Chrome",null,CancellationToken.None);
+        var first=new ActionEvidence(step,page,"Sort members",Grounded:true);
+        if(auth.Evaluate(first)!=TaskPermission.Authorized ||
+            auth.Evaluate(first with {Target=next})!=TaskPermission.GrantScope) return false;
+        auth.Grant(next);
+        if(auth.Evaluate(first with {Target=next,Control="Sort tasks"})!=TaskPermission.Authorized ||
+            auth.Evaluate(first with {Target=next,Control="Publish"})!=TaskPermission.ConfirmAction ||
+            auth.Evaluate(first)!=TaskPermission.GrantScope) return false;
+        auth.Dispose();
+        return auth.Evaluate(first)==TaskPermission.Denied;
+    }),
+    ("no authorization without verified target or after cancellation", () => {
+        using var stop=new CancellationTokenSource();
+        var app=new DesktopTarget(42,13,"notes","Untitled");
+        var blocked=new DesktopTarget(4,3,"consent","Windows security");
+        using var auth=new TaskAuthorization(DesktopMode.AssistedDrive,"Click the label",app,stop.Token);
+        var click=new ActionEvidence(new("click",1,"",""),app,"Details",Grounded:true);
+        using var guide=new TaskAuthorization(DesktopMode.Guide,"Click the label",app,stop.Token);
+        using var review=new TaskAuthorization(DesktopMode.Review,"Click the label",app,stop.Token);
+        if(guide.Evaluate(click)!=TaskPermission.Denied || review.Evaluate(click)!=TaskPermission.ConfirmAction ||
+            auth.Evaluate(click with {Grounded=false})!=TaskPermission.Denied ||
+            auth.Evaluate(click with {Target=blocked})!=TaskPermission.Denied) return false;
+        stop.Cancel();
+        return auth.Evaluate(click)==TaskPermission.Denied;
+    }),
+    ("app-server usage event uses real protocol counters", () => {
+        using var doc=System.Text.Json.JsonDocument.Parse("""
+            {"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"u","tokenUsage":{
+               "last":{"inputTokens":426,"cachedInputTokens":120,"outputTokens":31,"reasoningOutputTokens":3,"totalTokens":457},
+               "total":{"inputTokens":1500,"cachedInputTokens":600,"outputTokens":120,"reasoningOutputTokens":24,"totalTokens":1620},
+               "modelContextWindow":32768}}}
+            """);
+        var frame=CodexUsage.Read(doc.RootElement,"t");
+        return frame?.Last.CachedInputTokens==120 && frame.Total.TotalTokens==1620 &&
+            frame.ModelContextWindow==32768 && CodexUsage.Read(doc.RootElement,"other")==null;
+    }),
+    ("calculator exact result and display parsing", () => {
+        var calc=Calculation.Parse("Open Calculator and calculate 245 × 36");
+        return calc?.Evaluate()==8820 && Routine.Parse("Calculate 245 times 36")?.Action=="calculate" &&
+            Calculation.MatchesDisplay("Display is 8,820",8820,System.Globalization.CultureInfo.GetCultureInfo("en-US")) &&
+            !Calculation.MatchesDisplay("Display is 8,812",8820,System.Globalization.CultureInfo.GetCultureInfo("en-US"));
     }),
     ("duplicate mutation dispatch", () => {
         var ledger = new TaskActions();

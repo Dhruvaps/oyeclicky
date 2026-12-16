@@ -28,7 +28,7 @@ sealed partial class Assistant
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     string? session;
     ToggleSwitch ring=null!, share=null!, speak=null!, voiceAsk=null!;
-    TextBlock response=null!, aiStatus=null!;
+    TextBlock response=null!, aiStatus=null!, usageText=null!;
     ContentDialog? confirmation;
     Button sign=null!, ask=null!, fresh=null!;
 
@@ -115,18 +115,20 @@ sealed partial class Assistant
                 File.WriteAllText(themePath,theme.SelectedIndex.ToString());
             } catch(IOException) { aiStatus.Text="Could not save theme"; }
         };
+        usageText=new TextBlock{Text="No Codex usage reported for this chat yet",TextWrapping=TextWrapping.Wrap};
         var settings=new StackPanel {Spacing=6,Children={
             new TextBlock{Text="Codex stores threads locally. Shared images include the entire target monitor. Account limits apply.",TextWrapping=TextWrapping.Wrap},
             share,mode,speak,voiceAsk,theme,DiagnosticsControls()}};
         int at=stack.Children.IndexOf(readback)+1;
         foreach(var control in new UIElement[]{
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={ask,fresh}},
-            aiStatus,new Expander{Header="Conversation",Content=response,IsExpanded=true},sign,new Expander{Header="AI settings and permissions",Content=settings}}) stack.Children.Insert(at++,control);
+            aiStatus,new Expander{Header="Conversation",Content=response,IsExpanded=true},sign,
+            new Expander{Header="Codex token usage",Content=usageText},new Expander{Header="AI settings and permissions",Content=settings}}) stack.Children.Insert(at++,control);
         fresh.Click+=(_,_)=>{
             CancelAgent();
             try {
                 if(File.Exists(SessionFile)) File.Delete(SessionFile);
-                session=null; lastHighlight=null; response.Text=""; aiStatus.Text="Next prompt starts a new thread";
+                session=null; lastHighlight=null; response.Text=""; usageText.Text="No Codex usage reported for this chat yet"; aiStatus.Text="Next prompt starts a new thread";
             } catch(IOException ex) { aiStatus.Text=ex.Message; }
         };
         share.Toggled+=(_,_)=>{
@@ -170,6 +172,7 @@ sealed partial class Assistant
                 connected=false;
                 session=null;
                 response.Text="";
+                usageText.Text="No Codex usage reported for this chat yet";
                 voiceAsk.IsOn=share.IsOn=false;
                 mode.SelectedIndex=0;
                 File.Delete(SessionFile);
@@ -238,16 +241,13 @@ sealed partial class Assistant
     }
     [System.Runtime.InteropServices.DllImport("user32")] static extern nint MonitorFromWindow(nint h,uint flags);
 
-    async Task Approve(string description,CancellationToken token,Routine? routine=null,bool scopedAction=false)
+    async Task Confirm(string title,string description,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var permission=DesktopPolicy.Decide(Mode,routine,scopedAction);
-        if (permission==Permission.Denied) throw new InvalidOperationException("Guide mode only provides guidance. Choose Review or Assisted Drive to operate the desktop.");
-        if (permission==Permission.Execute) return;
         panel!.Activate();
         var dialog=new ContentDialog {
-            XamlRoot=panel.Content.XamlRoot,Title="Allow this one action?",Content=description,
-            PrimaryButtonText="Allow once",CloseButtonText="Deny",DefaultButton=ContentDialogButton.Close
+            XamlRoot=panel.Content.XamlRoot,Title=title,Content=description,
+            PrimaryButtonText="Allow",CloseButtonText="Deny",DefaultButton=ContentDialogButton.Close
         };
         confirmation=dialog;
         try {
@@ -255,6 +255,37 @@ sealed partial class Assistant
             token.ThrowIfCancellationRequested();
             if(Mode==DesktopMode.Guide) throw new OperationCanceledException();
         } finally { if(confirmation==dialog) confirmation=null; }
+    }
+
+    async Task Authorize(TaskAuthorization authorization, ActionEvidence evidence, string description,
+        string request, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        TaskPermission permission=authorization.Evaluate(evidence);
+        int operation=DiagnosticJournal.Operation(evidence.Proposal.Action);
+        LogEvent(JournalEvent.AuthorizationDecision,detail:operation,extra:(int)permission);
+        switch(permission) {
+            case TaskPermission.Denied:
+                throw new InvalidOperationException("This mode or target does not allow the proposed desktop action.");
+            case TaskPermission.ConfirmAction:
+                await Confirm("Allow this action?",description,token);
+                LogEvent(JournalEvent.AuthorizationGranted,detail:operation,extra:(int)permission);
+                break;
+            case TaskPermission.GrantScope:
+                var target=evidence.Target;
+                string first=request.Length>320?request[..320]+"…":request;
+                try {
+                    await Confirm("Allow routine actions for this task?",
+                        $"{first}\n\n{target.Title} ({target.App})\n{target.Site}\n\n"+
+                        "This covers routine input and navigation in this task. Sensitive actions still ask separately.",token);
+                } catch(InvalidOperationException) {
+                    LogEvent(JournalEvent.AuthorizationDecision,detail:operation,extra:(int)TaskPermission.Denied);
+                    throw;
+                }
+                authorization.Grant(target);
+                LogEvent(JournalEvent.AuthorizationGranted,detail:operation,extra:(int)permission);
+                break;
+        }
     }
 
     void SaveThread(string? id)
@@ -270,6 +301,16 @@ sealed partial class Assistant
         File.WriteAllText(stagingPath,id);
         File.Move(stagingPath,SessionFile,true);
         session=id;
+    }
+
+    void ShowUsage(CodexUsage usage)
+    {
+        if(closed) return;
+        usageText.Text=$"Last request  {usage.Last.InputTokens:N0} input ({usage.Last.CachedInputTokens:N0} cached) • {usage.Last.OutputTokens:N0} output\n"+
+            $"Thread total  {usage.Total.TotalTokens:N0} tokens • {usage.Total.ReasoningOutputTokens:N0} reasoning"+
+            (usage.ModelContextWindow is >0? $"\nModel context window  {usage.ModelContextWindow:N0} tokens":"");
+        LogEvent(JournalEvent.TokenUsage,detail:(int)Math.Min(usage.Last.InputTokens,int.MaxValue),
+            extra:(int)Math.Min(usage.Last.OutputTokens,int.MaxValue));
     }
 
     async Task ReadAnswers(ChannelReader<string> phrases,CancellationToken token)
@@ -303,11 +344,12 @@ sealed partial class Assistant
             windows.Any(w=>w.Handle==remembered.Window && w.Pid==remembered.Pid)
             ?lastHighlight:null;
         if(rememberedPoint is { } prior && named.Length==0) target=prior.Window;
-        var scope=new ActionScope(request,target);
         var actions=new TaskActions();
         using var source=new CancellationTokenSource(TimeSpan.FromMinutes(3));
         agent=source;
         var token=source.Token;
+        var initialWindow=windows.FirstOrDefault(window=>window.Handle==target);
+        var authorization=new TaskAuthorization(Mode,request,null,token);
         ask.IsEnabled=false;
         var queue=Channel.CreateBounded<string>(64);
         var playback=speak.IsOn?Task.Run(()=>ReadAnswers(queue.Reader,token),token):Task.CompletedTask;
@@ -315,16 +357,28 @@ sealed partial class Assistant
         response.Text="";
         try {
             if(routine!=null && Mode!=DesktopMode.Guide) {
-                await Approve(routine.Description,token,routine);
+                var permission=DesktopPolicy.Decide(Mode,routine);
+                LogEvent(JournalEvent.AuthorizationDecision,detail:-1,extra:permission==Permission.Execute
+                    ?(int)TaskPermission.Authorized:(int)TaskPermission.ConfirmAction);
+                if(permission==Permission.Confirm) {
+                    await Confirm("Allow this task?",routine.Description,token);
+                    LogEvent(JournalEvent.AuthorizationGranted,detail:-1);
+                }
+                LogEvent(JournalEvent.ToolStarted,detail:-1);
                 aiStatus.Text="Executing and verifying the requested action…";
                 var result=await Task.Run(()=>WindowsTools.RunRoutine(routine,target,token),token);
                 token.ThrowIfCancellationRequested();
                 response.Text=result;
-                aiStatus.Text="Verified on this PC";
+                aiStatus.Text="Verified on this PC • no Codex request";
+                LogEvent(JournalEvent.ToolVerified,taskClock.ElapsedMilliseconds,detail:-1);
                 LogEvent(JournalEvent.TaskVerified,taskClock.ElapsedMilliseconds);
                 if(aloud) { queue.Writer.TryWrite(response.Text); queue.Writer.TryComplete(); await playback; }
                 return;
             }
+            var initial=initialWindow==null?null:await Task.Run(()=>WindowsTools.TaskTarget(initialWindow.Handle,token),token)
+                .WaitAsync(TimeSpan.FromSeconds(8),token);
+            authorization.Dispose();
+            authorization=new TaskAuthorization(Mode,request,initial,token);
             aiStatus.Text="Connecting…";
             await using var client=new CodexClient(cli,home,token);
             if(!await client.Connect()) {
@@ -344,7 +398,7 @@ sealed partial class Assistant
             nint previousPointWindow=rememberedPoint?.Window ?? 0;
             ScreenImage? screen=null;
             string? sentHash=null;
-            for(int step=1;step<=8;step++) {
+            for(int step=1;step<=16;step++) {
                 token.ThrowIfCancellationRequested();
                 string? image=null;
                 if(inspect) {
@@ -393,7 +447,7 @@ sealed partial class Assistant
                     }
                     response.Text+=phrase;
                     if(aloud && !queue.Writer.TryWrite(phrase)) throw new IOException("Speech queue full");
-                }),id=>{
+                },ShowUsage),id=>{
                     if (id==null) {
                         aiStatus.Text="Saved chat expired • restoring a usable session";
                         LogEvent(JournalEvent.ThreadRecovered);
@@ -522,23 +576,48 @@ sealed partial class Assistant
                     "key"=>"Send keyboard shortcut",
                     _=>proposal.Action
                 };
-                var labelWindow=selected?.Label ?? windows.FirstOrDefault(w=>w.Handle==target)?.Label;
-                string? description=selected?.Label.Title ?? localChrome?.Description ?? blank?.Description ?? view?.Description;
-                bool scoped=scope.Permits(proposal,target,labelWindow);
-                await Approve($"{label}\n{item?.Name}\n{description}\n{proposal.Value}",token,scopedAction:scoped);
-                if(!actions.TryDispatch(proposal,selected?.Handle ?? target,item?.Identity ?? ""))
+                nint stepWindow=selected?.Handle ?? (proposal.Action switch {
+                    "open"=>0,
+                    "switch"=>WindowsTools.FindApp(proposal.Value),
+                    "newTab"=>localChrome?.Handle ?? WindowsTools.FindApp("chrome"),
+                    "search"=>blank!.Handle,
+                    _=>view?.Handle ?? target
+                });
+                string app=proposal.Action switch {
+                    "open" or "switch"=>proposal.Value,
+                    "newTab"=>"chrome",
+                    _=>selected?.Label.App ?? view?.App ?? ""
+                };
+                if(stepWindow==0 && proposal.Action is not ("open" or "newTab"))
+                    throw new InvalidOperationException("The requested application window is unavailable.");
+                var verifiedTarget=stepWindow==0?new DesktopTarget(0,0,app,app):
+                    await Task.Run(()=>WindowsTools.TaskTarget(stepWindow,token),token).WaitAsync(TimeSpan.FromSeconds(8),token);
+                if (selected!=null && (!WindowsTools.Matches(selected) || selected.Pid!=verifiedTarget.Pid))
+                    throw new InvalidOperationException("The selected window changed. Refresh the window list.");
+                if(view!=null && view.Handle==stepWindow &&
+                    (view.Pid!=verifiedTarget.Pid || view.Title!=verifiedTarget.Title))
+                    throw new InvalidOperationException("The desktop target changed. Inspect it again.");
+                var evidence=new ActionEvidence(proposal,verifiedTarget,item?.Name ?? "",item?.Parent ?? "",drop?.Name ?? "",true);
+                await Authorize(authorization,evidence,
+                    $"{label}\n{item?.Name}\n{verifiedTarget.Title} ({verifiedTarget.App})\n{proposal.Value}",request,token);
+                if(!actions.TryDispatch(proposal,stepWindow,item?.Identity ?? ""))
                     throw new InvalidOperationException("That step was already dispatched for this target. Check the result before retrying.");
-                LogEvent(JournalEvent.ToolStarted,taskClock.ElapsedMilliseconds,operation,scoped?1:0);
+                LogEvent(JournalEvent.ToolStarted,taskClock.ElapsedMilliseconds,operation);
                 aiStatus.Text="Executing and checking "+proposal.Action;
                 conversation.MarkActionStarted();
                 var result=await Task.Run(async ()=>{
+                    WindowsTools.VerifyTaskTarget(verifiedTarget,token);
                     switch(proposal.Action) {
                         case "newTab":
-                            var h=await WindowsTools.NewTab(localChrome,token);
+                            var chrome=verifiedTarget.IsWindow
+                                ?localChrome ?? WindowsTools.Inspect(verifiedTarget.Handle,token):null;
+                            var h=await WindowsTools.NewTab(chrome,token);
                             return (h,WindowsTools.Inspect(h,token));
                         case "search": await WindowsTools.Search(blank!,proposal.Value,token); break;
                         case "open": return (await WindowsTools.Open(proposal.Value,token),(WindowView?)null);
-                        case "switch": return (await WindowsTools.Switch(proposal.Value,token),(WindowView?)null);
+                        case "switch":
+                            return (await WindowsTools.Activate(new WindowsTools.WindowCandidate(verifiedTarget.Handle,
+                                verifiedTarget.Pid,new WindowLabel(0,verifiedTarget.App,verifiedTarget.Title)),token),(WindowView?)null);
                         case "switchWindow": return (await WindowsTools.Activate(selected!,token),(WindowView?)null);
                         case "key": await WindowsTools.Shortcut(view!,proposal.Value,token); break;
                         case "doubleClick":
@@ -548,6 +627,10 @@ sealed partial class Assistant
                     return (target,(WindowView?)null);
                 },token);
                 token.ThrowIfCancellationRequested();
+                if(!verifiedTarget.IsWindow && result.Item1!=0 && proposal.Action is "open" or "newTab") {
+                    var launched=await Task.Run(()=>WindowsTools.TaskTarget(result.Item1,token),token);
+                    authorization.BindLaunch(verifiedTarget,launched);
+                }
                 LogEvent(JournalEvent.ToolVerified,taskClock.ElapsedMilliseconds,operation);
                 if(target!=result.Item1) screen=null;
                 target=result.Item1;
@@ -556,13 +639,15 @@ sealed partial class Assistant
                 observation=$"VERIFIED {proposal.Action}: {proposal.Value}. Inspect again for new control IDs.";
                 aiStatus.Text=observation;
             }
-            throw new InvalidOperationException("Eight-step limit reached");
+            throw new InvalidOperationException("Desktop task step limit reached");
         } catch(Exception ex) {
             LogEvent(token.IsCancellationRequested?JournalEvent.Cancelled:JournalEvent.TaskFailed,
                 taskClock.ElapsedMilliseconds,ex.HResult);
             if(!closed && agent==source) aiStatus.Text=token.IsCancellationRequested?"Stopped or timed out":
                 ex is MissingCodexThreadException?"The saved chat expired. Check any actions already performed. The next request will start a new chat.":ex.Message;
         } finally {
+            authorization.Dispose();
+            LogEvent(JournalEvent.AuthorizationRevoked,taskClock.ElapsedMilliseconds);
             source.Cancel();
             queue.Writer.TryComplete();
             try { await playback; } catch(Exception) { /* Already reported or cancelled. */ }
