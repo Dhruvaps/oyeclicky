@@ -27,7 +27,7 @@ jobs:
           }
       - name: Measure hosted runner only
         shell: pwsh
-        run: ./scripts/runner-probe.ps1
+        run: ./scripts/runner-probe.ps1 -Soak
       - name: Exercise real local speech models
         if: "!cancelled()"
         shell: pwsh

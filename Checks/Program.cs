@@ -179,3 +179,4 @@ if(args is ["--protocol",var binary,var folder]) {
 }
 if(args is ["--browser", ..]) await BrowserCheck.Run(args.ElementAtOrDefault(1));
 if(args is ["--desktop",var calculator]) await DesktopCheck.Run(bool.Parse(calculator));
+if(args is ["--voice-benchmark",var modelRoot,..]) await VoiceBenchmark.Run(modelRoot,args.ElementAtOrDefault(2));

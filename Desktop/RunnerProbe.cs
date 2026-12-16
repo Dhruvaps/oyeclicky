@@ -66,6 +66,25 @@ sealed partial class Assistant
                 await DisplayFrame(fallback,deadline.Token);
                 Log("DXGI preview assigned");
             }
+            if(Environment.GetCommandLineArgs().Contains("--runner-soak")) {
+                toggle.IsOn=false;
+                var soak=Stopwatch.StartNew();
+                proc.Refresh();
+                long initial=proc.WorkingSet64;
+                long highest=initial;
+                int frames=0;
+                using var soakLimit=new CancellationTokenSource(TimeSpan.FromSeconds(73));
+                while(soak.Elapsed<TimeSpan.FromSeconds(60)) {
+                    var sample=await Task.Run(()=>Capture.Snapshot(display,soakLimit.Token));
+                    using(sample.Frame) await DisplayFrame(sample.Frame,soakLimit.Token);
+                    frames++;
+                    proc.Refresh();
+                    highest=Math.Max(highest,proc.WorkingSet64);
+                    await Task.Delay(2200,soakLimit.Token);
+                }
+                proc.Refresh();
+                Log($"Capture soak {soak.Elapsed.TotalSeconds:F1}s {frames} frames, working set start {initial/1048576.0:F1} MiB peak {highest/1048576.0:F1} MiB final {proc.WorkingSet64/1048576.0:F1} MiB");
+            }
         } catch (Exception ex) { Log($"probe unavailable {ex.GetType().Name} {ex.HResult:X8}"); }
         finally { panel!.Close(); }
     }

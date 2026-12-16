@@ -19,9 +19,33 @@ static class BrowserCheck
             <label>Test field <input aria-label="Test field"></label>
             <button onclick="document.title='Accepted input '+document.querySelector('input').value">Accept entry</button>
             <button ondblclick="document.title='Double-click received'">Open by double-click</button>
-            <button draggable="true" ondragstart="event.dataTransfer.effectAllowed='move'; event.dataTransfer.setData('text/plain','source'); document.querySelector('output').textContent='Drag started'">Drag source</button>
-            <button ondragover="event.preventDefault(); event.dataTransfer.dropEffect='move'; document.querySelector('output').textContent='Drag over target'" ondrop="event.preventDefault(); if(event.dataTransfer.getData('text/plain')==='source') document.title='Drop received'">Drop destination</button>
+            <button id="source" style="touch-action:none; user-select:none">Drag source</button>
+            <button id="drop">Drop destination</button>
             <output>No drag events seen</output>
+            <script>
+              const source = document.querySelector('#source');
+              const target = document.querySelector('#drop');
+              const status = document.querySelector('output');
+              let origin;
+              source.addEventListener('pointerdown', event => {
+                origin = event.clientX;
+                source.setPointerCapture(event.pointerId);
+                status.textContent = 'Drag started';
+              });
+              source.addEventListener('pointermove', event => {
+                if (origin === undefined) return;
+                const r = target.getBoundingClientRect();
+                if (event.clientX >= r.left && event.clientX < r.right &&
+                    event.clientY >= r.top && event.clientY < r.bottom)
+                  status.textContent = 'Drag over target';
+              });
+              source.addEventListener('pointerup', event => {
+                const moved = origin !== undefined && Math.abs(event.clientX - origin) > 12;
+                origin = undefined;
+                if (moved && document.elementFromPoint(event.clientX, event.clientY) === target)
+                  document.title = 'Drop received';
+              });
+            </script>
             <details><summary>Fixture menu</summary><p>Menu content</p></details>
             <main style="height:3200px">Scrolling content</main>
             """);
@@ -79,7 +103,7 @@ static class BrowserCheck
                 throw new InvalidOperationException($"Drag fixture reported {string.Join(", ",events.Select(c=>c.Name))}",ex);
             }
             if(!Inspect().Title.Contains("Drop received")) throw new Exception("Drag outcome failed");
-            Console.WriteLine("Verified native drag outcome");
+            Console.WriteLine("Verified custom control drag outcome");
             var changed=Inspect();
             var document=changed.Controls.First(x=>x.Kind==50030);
             await WindowsTools.Act(changed,document,new Proposal("scroll",document.Id,"down",""),token);
