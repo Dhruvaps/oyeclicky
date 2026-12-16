@@ -229,8 +229,8 @@ sealed partial class Assistant
                 };
                 output.Init(wave);
                 token.ThrowIfCancellationRequested();
-                report("Speaking • hold PTT to interrupt");
                 output.Play();
+                report("Speaking • hold PTT to interrupt");
                 try { await done.Task.WaitAsync(token); }
                 finally { output.Stop(); }
             }

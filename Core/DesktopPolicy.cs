@@ -10,7 +10,11 @@ public sealed record Routine(string Action, string App, string Text)
 {
     public static Routine? Parse(string prompt)
     {
-        if (Calculation.Parse(prompt) is { } calc) return new("calculate","calculator",calc.Expression);
+        try {
+            if (Calculation.Parse(prompt) is { } calc) return new("calculate","calculator",calc.Expression);
+        } catch (Exception ex) when(ex is ArithmeticException or ArgumentException) {
+            return new("calculationError","calculator",ex is DivideByZeroException?"Cannot divide by zero.":"That expression is outside the supported Calculator range.");
+        }
         var command = prompt.Trim().TrimEnd('.', '!', '?').Trim();
         const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         var match = Regex.Match(command, @"^open (?:(?:windows|the) )*(file explorer|explorer|calculator|notepad|(?:google )?chrome)$", options);
@@ -19,7 +23,7 @@ public sealed record Routine(string Action, string App, string Text)
         if (match.Success) return new("switch", AppName(match.Groups[1].Value), "");
         match = Regex.Match(command, @"^search for (.{1,256}?) (?:in|on) (?:a )?new (?:chrome tab|tab in (?:google )?chrome)$", options);
         if (match.Success && !match.Groups[1].Value.Any(char.IsControl)) return new("search", "chrome", match.Groups[1].Value);
-        match = Regex.Match(prompt.Trim(), @"^open (?:windows )?notepad and type ([^\p{Cc}]{1,512})$", options);
+        match = Regex.Match(prompt.Trim(), @"^open (?:windows )?notepad and type ([^\p{Cc}]{1,12000})$", options);
         if (match.Success) return new("type", "notepad", match.Groups[1].Value);
         match = Regex.Match(command, @"^scroll (up|down)$", options);
         return match.Success ? new("scroll", "", match.Groups[1].Value.ToLowerInvariant()) : null;

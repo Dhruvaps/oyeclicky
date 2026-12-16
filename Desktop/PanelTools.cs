@@ -107,7 +107,7 @@ sealed partial class Assistant
         var sampler = new DispatcherTimer { Interval=TimeSpan.FromSeconds(1) };
         var release = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(20) };
         void Stop() {
-            held=false; release.Stop(); DisableHandsFree(); capture?.Cancel(); CancelAgent(); HaltAudio();
+            held=false; release.Stop(); DisableHandsFree(); capture?.Cancel(); CancelAgent(); HaltAudio(); StopVisuals();
             toggle.IsOn=false; preview.Source=null; previewBitmap=null; info.Text="Stopped"; speech.Text="";
         }
         var tray=new TrayIntegration(hwnd,()=>{window.AppWindow.Show(); window.Activate();},window.Close);
@@ -182,9 +182,11 @@ sealed partial class Assistant
             sampler.Stop();
             release.Stop();
             pinLifetime?.Stop();
+            followGuide?.Stop();
             capture?.Cancel();
             agent?.Cancel();
             HaltAudio();
+            visuals.Dispose();
             process.Dispose();
             tray.Dispose();
             previewBitmap=null;

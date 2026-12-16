@@ -15,6 +15,61 @@ sealed partial class Assistant
 
     [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetCursorPos(int x,int y);
 
+    [System.Runtime.InteropServices.DllImport("user32")] static extern nint WindowFromPoint(System.Drawing.Point p);
+    [System.Runtime.InteropServices.DllImport("user32")] static extern nint GetDC(nint window);
+    [System.Runtime.InteropServices.DllImport("user32")] static extern int ReleaseDC(nint window,nint dc);
+    [System.Runtime.InteropServices.DllImport("gdi32")] static extern uint GetPixel(nint dc,int x,int y);
+    [System.Runtime.InteropServices.DllImport("dwmapi")] static extern int DwmFlush();
+
+    static uint Pixel(System.Drawing.Point position)
+    {
+        nint screen=GetDC(0);
+        if(screen==0) return uint.MaxValue;
+        try { return GetPixel(screen,position.X,position.Y); }
+        finally { ReleaseDC(0,screen); }
+    }
+
+    async Task VerifyDrawing(nint hwnd,Action<string> log)
+    {
+        var bounds=VisualArea(hwnd);
+        var origin=new System.Drawing.Point(bounds.Left+bounds.Width/8,bounds.Top+bounds.Height/8);
+        var blank=new System.Drawing.Point(bounds.Left+bounds.Width*7/8,bounds.Top+bounds.Height/8);
+        var hit=WindowFromPoint(origin);
+        var foreground=GetForegroundWindow();
+        uint background=Pixel(origin),clear=Pixel(blank);
+        var sample=new VisualScene([
+            new("guide","rect",[new(.10,.10),new(.25,.27)],"#FF5050",Width:9,Fill:true),
+            new("flow","arrow",[new(.25,.28),new(.31,.31),new(.44,.43)],Style:"curved",Motion:"draw",Label:"Check"),
+            new("vector","axes",[new(.60,.55),new(.91,.87)],Motion:"spin",Axis:"xyz"),
+            new("cube","cube",[new(.28,.52),new(.59,.88)],Motion:"spin",Axis:"xyz",Fill:true)
+        ]);
+        var compile=Stopwatch.StartNew();
+        visuals.Replace(VisualScene.Parse(sample.Serialize()),bounds);
+        double dispatch=compile.Elapsed.TotalMilliseconds;
+        await Task.Delay(400);
+        DwmFlush();
+        uint drawn=Pixel(origin),uncovered=Pixel(blank);
+        if(!visuals.Visible || !visuals.Excluded || WindowFromPoint(origin)!=hit || foreground!=GetForegroundWindow())
+            throw new InvalidOperationException("Visual scene took focus, blocked a click, or could be captured.");
+        if(drawn!=uint.MaxValue && background!=uint.MaxValue && (drawn==background || clear!=uncovered))
+            throw new InvalidOperationException($"Visual scene pixel verification failed: {background:X8}->{drawn:X8}, clear {clear:X8}->{uncovered:X8}");
+        using var process=Process.GetCurrentProcess();
+        long frames=visuals.Frames;
+        var interval=Stopwatch.StartNew();
+        await Task.Delay(2200);
+        process.Refresh();
+        double rate=(visuals.Frames-frames)/interval.Elapsed.TotalSeconds;
+        if(rate<1) throw new InvalidOperationException("Visual animation did not advance.");
+        var rendered=new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+        await visuals.RenderBitmap(rendered);
+        if(rendered.PixelWidth<=0 || rendered.PixelHeight<=0) throw new IOException("Drawing bitmap was empty.");
+        if(!visuals.Edit("undo",bounds) || visuals.Visible || !visuals.Edit("redo",bounds) || !visuals.Visible)
+            throw new InvalidOperationException("Drawing history did not restore the scene.");
+        StopVisuals();
+        if(visuals.Visible || visuals.Scene.Objects.Length!=0) throw new InvalidOperationException("Stop left a drawing active.");
+        log($"Visual scene verified click-through, export, undo/redo and stop. Dispatch {dispatch:F1} ms, {rate:F1} render callbacks/s, {process.WorkingSet64/1048576d:F1} MiB, desktop pixels {(drawn==uint.MaxValue?"unavailable":"verified")}");
+    }
+
     // A dedicated run on an ephemeral hosted runner. Never persist screen content.
     async void Probe(ToggleSwitch toggle, bool excluded, bool stopKey, bool talkKey)
     {
@@ -39,6 +94,8 @@ sealed partial class Assistant
             ClearPin();
             if(marker.AppWindow.IsVisible) throw new InvalidOperationException("Highlight did not clear");
             Log("Independent UIA highlight verified with cursor tracking off");
+            try { await VerifyDrawing(hwnd,Log); }
+            catch(Exception ex) { Log("Visual scene failure "+ex.Message); throw; }
             using var proc=Process.GetCurrentProcess();
             var cpu=proc.TotalProcessorTime;
             var clock=Stopwatch.StartNew();

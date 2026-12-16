@@ -129,7 +129,8 @@ public sealed class CodexClient : IDisposable, IAsyncDisposable
         }
         while(true) {
             var x=pending.TryDequeue(out var note)?note:await Next();
-            if(usage!=null && CodexUsage.Read(x,thread) is { } update) usage(update);
+            if(usage!=null && CodexUsage.Read(x,thread) is { } update && (update.TurnId==null || update.TurnId==id))
+                usage(update with {TurnId=id});
             string? method=x.TryGetProperty("method",out var name)?name.GetString():null;
             if (method=="error" && x.TryGetProperty("params",out var notification) &&
                 notification.TryGetProperty("threadId",out var failedThread) && failedThread.GetString()==thread &&

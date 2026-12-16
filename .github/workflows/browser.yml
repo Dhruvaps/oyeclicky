@@ -18,7 +18,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'Restore failed' }
           dotnet run --project Checks -c Release --no-restore -- --browser cars 2>&1 |
             ForEach-Object {
-              if ($_ -match '^(Verified|Switched|New Chrome|UIA|Google)') { Write-Host "::notice::$_" }
+              if ($_ -match '^(Native benchmark|Verified Chrome Close|New Chrome|Google)') {
+                Write-Host "::notice::$_"
+                Add-Content $env:GITHUB_STEP_SUMMARY "- $_"
+              }
               elseif ($_ -match 'Unhandled exception|Search diagnostics|^ *at WindowsTools') { Write-Host "::error::$_" }
               else { Write-Host $_ }
             }

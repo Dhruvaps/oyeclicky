@@ -1,5 +1,9 @@
 # OyeClicky status
 
+## Laptop acceptance for v1.1.0-rc.1
+
+The user reported 17 of 18 passes on the physical Windows laptop. Calculator was slow and asked for additional task authorization. Typing throughput also needs improvement.
+
 ## v1.1.0-rc.1 task authorization
 
 The consolidated unsigned release contains the Windows x64 ZIP, the per-user installer and the optional updater. It was built from abe26fe. The release ZIP is 312,074,890 bytes with SHA-256 500a28debc9e9a5d3cd8d739b45a1b7889f809be43e4c43ddaa364ae2e3dec7d. [Release](https://github.com/Dhruvaps/oyeclicky/releases/tag/v1.1.0-rc.1) · [Download](https://github.com/Dhruvaps/oyeclicky/releases/download/v1.1.0-rc.1/OyeClicky-win-x64.zip)

@@ -189,6 +189,73 @@ var tests = new (string Name, Func<bool> Run)[] {
     ("150% DPI", () => MonitorBounds.Pixels(48,144) == 72),
     ("200% DPI", () => MonitorBounds.Pixels(48,192) == 96),
     ("invalid DPI", () => Rejects<ArgumentOutOfRangeException>(() => MonitorBounds.Pixels(48,0))),
+    ("spoken Calculator envelopes and local dispatch",()=> {
+        string[] requests=["Could you please open Windows Calculator, then multiply 245 by 36?",
+            "Calculator: 245x36","Open Calculator and calculate two hundred and forty-five times thirty-six"];
+        return requests.All(text=>Calculation.Parse(text)?.Result==8820 &&
+            DesktopPolicy.Decide(DesktopMode.AssistedDrive,Routine.Parse(text))==Permission.Execute);
+    }),
+    ("arithmetic precedence and rounding",()=> Calculation.ReadExpression("[2 + 3] * 4^2")?.Result==80 &&
+        Calculation.ReadExpression("-2 squared")?.Result==-4 &&
+        Calculation.ReadExpression("2^3^2")?.NativeExpression=="2^(3^2)" &&
+        Calculation.ReadExpression("2^(-3)")?.Result==.125m &&
+        Calculation.ReadExpression("fifteen per cent")?.Result==.15m &&
+        Calculation.ReadExpression("one point two five plus 20 percent of 15")?.Result==4.25m),
+    ("arithmetic rejects code, invalid grammar and oversize nesting",()=> {
+        return Calculation.ReadExpression("1; Get-Process") is null && Calculation.ReadExpression("x=4") is null &&
+            Calculation.ReadExpression(new string('(',100)+"2"+new string(')',100)) is null &&
+            Routine.Parse("Calculate 2/0")?.Action=="calculationError" &&
+            Routine.Parse("Calculate 2^100")?.Action=="calculationError" &&
+            !Calculation.MatchesDisplay("Display is 0",.00000000000001m,System.Globalization.CultureInfo.InvariantCulture);
+    }),
+    ("capture crop maps negative monitor origins",()=> {
+        var display=new MonitorBounds(-3440,-200,3440,1440);
+        var crop=new MonitorBounds(-3000,0,2000,1000);
+        var mapped=ContextSelection.Map(new(.5,.5),crop,display);
+        return display.Target(mapped.X,mapped.Y)==(-2000,500) && ContextSelection.CropToWindow("Find that icon") &&
+            !ContextSelection.CropToWindow("What is on my screen?");
+    }),
+    ("context priority keeps focused references and named targets",()=> {
+        var sample=Enumerable.Range(1,160).Select(i=>(Id:i,Name:i==150?"Share conversation":"Item "+i,Kind:50000));
+        var selected=ContextSelection.Relevant(sample,"Show the Share button","",c=>c.Name,c=>c.Kind,c=>c.Id,153).ToArray();
+        return selected.Length==40 && selected[0].Id==153 && selected[1].Id==150;
+    }),
+    ("usage accumulates actual turns without double counting notifications",()=> {
+        var ledger=new TaskUsage();
+        var first=new UsageBreakdown(10,8,2,0,12);
+        var second=new UsageBreakdown(20,18,3,1,23);
+        ledger.Record("t",new(first,first,100,"a"));
+        ledger.Record("t",new(first,first,100,"a"));
+        ledger.Record("t",new(second,second,100,"b"));
+        bool task=ledger.Task.TotalTokens==35 && ledger.Task.CachedInputTokens==26;
+        ledger.ClearTask();
+        ledger.Record("new",new(first,first,100,"a"));
+        return task && ledger.Task.TotalTokens==12 && ledger.SessionTotal.TotalTokens==47;
+    }),
+    ("visual scene round trip, automatic layout and safe SVG",()=> {
+        var scene=VisualScene.Parse("""{"objects":[],"nodes":[{"id":"a","label":"A < B"},{"id":"b","label":"Second"}],"edges":[{"from":"a","to":"b"}]}""");
+        var reopened=VisualScene.Parse(scene.Serialize());
+        var svg=SceneExport.Svg(reopened,3440,1440);
+        return reopened.Objects.Length==5 && reopened.Objects.Any(o=>o.Kind=="arrow") &&
+            svg.Contains("A &lt; B") && !svg.Contains("A < B") && svg.Contains("3440 1440");
+    }),
+    ("scene schema rejects unknown data and resource-limit violations",()=> {
+        var approved=new SceneObject("a","arrow",[new(.1,.1),new(.4,.2)]);
+        return Rejects<InvalidDataException>(()=>VisualScene.Parse("""{"objects":[],"evaluate":"anything"}""")) &&
+            Rejects<InvalidDataException>(()=>new VisualScene([approved,approved]).Validated()) &&
+            Rejects<InvalidDataException>(()=>new VisualScene([approved with {Points=[new(double.NaN,.1),new(.2,.2)]}]).Validated()) &&
+            Rejects<InvalidDataException>(()=>new VisualScene([approved with {Color="javascript:1"}]).Validated()) &&
+            Rejects<InvalidDataException>(()=>new VisualScene(Enumerable.Repeat(approved,73).ToArray()).Validated());
+    }),
+    ("3D projection and glTF geometry",()=> {
+        var cube=new VisualScene([new("box","cube",[new(.2,.2),new(.8,.8)],Motion:"spin",Axis:"xyz")]);
+        using var gltf=System.Text.Json.JsonDocument.Parse(SceneExport.Gltf(cube));
+        var vertex=new System.Numerics.Vector3(.5f,.5f,.5f);
+        return SceneMesh.Create("cube").Edges.Length==12 &&
+            SceneMesh.Project(vertex,true)!=SceneMesh.Project(vertex,false) &&
+            gltf.RootElement.GetProperty("asset").GetProperty("version").GetString()=="2.0" &&
+            VisualScene.LocalCommand("Draw a rotating 3D cube.")=="spin cube";
+    }),
     ("NaN", () => Rejects<ArgumentOutOfRangeException>(() => screen.Target(double.NaN,0))),
     ("outside", () => Rejects<ArgumentOutOfRangeException>(() => screen.Target(0,1.01))),
     ("empty", () => Rejects<InvalidOperationException>(() => default(MonitorBounds).Target(0,0))),
@@ -198,6 +265,25 @@ foreach (var test in tests)
     if (!test.Run()) throw new Exception(test.Name);
 Console.WriteLine($"{tests.Length} regression checks passed");
 await RecoveryCheck.Run();
+
+if(args is ["--performance"]) {
+    string request="Open Calculator, then multiply two hundred and forty-five by thirty-six";
+    var samples=new double[250];
+    for(int i=0;i<samples.Length;i++) {
+        var stopwatch=System.Diagnostics.Stopwatch.StartNew();
+        if(Calculation.Parse(request)?.Result!=8820) throw new InvalidOperationException("Calculator benchmark result changed.");
+        samples[i]=stopwatch.Elapsed.TotalMilliseconds;
+    }
+    double first=samples[0];
+    Array.Sort(samples,1,samples.Length-1);
+    Console.WriteLine($"Performance arithmetic cold {first:F3} ms, median {samples[125]:F3} ms, p95 {samples[237]:F3} ms");
+    var controls=Enumerable.Range(1,160).Select(i=>new {id=i,
+        label=i==144?"Share conversation":$"Ordinary fixture control {i}",role="button",parent="Test navigation",center=new[]{i*10,i*5}}).ToArray();
+    var selected=ContextSelection.Relevant(controls,"Show me the Share button","",c=>c.label,_=>50000,c=>c.id,null).ToArray();
+    int before=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(controls).Length;
+    int after=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(selected).Length;
+    Console.WriteLine($"Performance context bytes {before} before, {after} after, {selected.Length}/{controls.Length} controls, target {selected[0].id}");
+}
 
 static bool Rejects<T>(Action action) where T : Exception
 {

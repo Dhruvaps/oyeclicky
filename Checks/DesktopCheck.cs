@@ -12,7 +12,8 @@ static class DesktopCheck
         async Task Check(string request)
         {
             var command=Routine.Parse(request) ?? throw new InvalidOperationException("Command not recognized");
-            var result=await WindowsTools.RunRoutine(command,0,token);
+            var result=await WindowsTools.RunRoutine(command,0,token,measure:
+                (stage,ms)=>Console.WriteLine($"Native routine {command.Action} {stage} {ms:F1} ms"));
             Console.WriteLine(result);
         }
 

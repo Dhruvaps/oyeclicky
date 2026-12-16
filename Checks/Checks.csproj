@@ -3,6 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />
     <Compile Include="../Desktop/WindowsTools.cs" Link="WindowsTools.cs" />
+    <Compile Include="../Desktop/ClipboardPaste.cs" Link="ClipboardPaste.cs" />
+    <Compile Include="../Desktop/DesktopChanges.cs" Link="DesktopChanges.cs" />
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
     <ProjectReference Include="../Voice/Voice.csproj" />
   </ItemGroup>

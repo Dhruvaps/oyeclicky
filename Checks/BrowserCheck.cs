@@ -70,6 +70,7 @@ static class BrowserCheck
                   display.textContent='Display is '+shown;
                 }
                 document.addEventListener('keydown',event=>{
+                  if (event.target instanceof HTMLInputElement) return;
                   if (/^[0-9*]$/.test(event.key) || ['Enter','Escape'].includes(event.key)) {
                     event.preventDefault();
                     calculateKey(event.key);
@@ -119,6 +120,14 @@ static class BrowserCheck
             await WindowsTools.Act(next,button,new Proposal("click",button.Id,"",""),token);
             if (!Inspect().Title.Contains("Accepted input test input")) throw new Exception("Click outcome failed");
             Console.WriteLine("UIA click verified");
+            string sample=string.Concat(Enumerable.Repeat("Café पुणे 245 × 36  ",40))[..500];
+            foreach(bool batch in new[]{false,true}) {
+                var fieldView=Inspect();
+                var metrics=new List<string>();
+                await WindowsTools.BenchmarkText(fieldView,Target(fieldView,"Test field",50004),sample,batch,
+                    (stage,ms)=>metrics.Add($"{stage}={ms:F1}ms"),token);
+                Console.WriteLine($"Native benchmark 500 characters {(batch?"batched":"per-key")} {string.Join(" ",metrics)}");
+            }
             var verifyView=Inspect();
             var verifyControl=Target(verifyView,"Verify state change",50000);
             await WindowsTools.Act(verifyView,verifyControl,new Proposal("click",verifyControl.Id,"Confirmed without a title change",""),token);
@@ -161,6 +170,7 @@ static class BrowserCheck
             Console.WriteLine("Verified custom control drag outcome");
             var calculation=Calculation.Parse("Open Calculator and calculate 245 × 36")!;
             string? Display() => Inspect().Controls.FirstOrDefault(c=>c.Name.StartsWith("Display is ",StringComparison.Ordinal))?.Name;
+            var multiAction=Stopwatch.StartNew();
             using(var authorization=new TaskAuthorization(DesktopMode.AssistedDrive,"Calculate 245 × 36 in Chrome",null,token)) {
                 foreach(var (buttonName,display) in new[]{
                     ("Digit two","2"),("Digit four","24"),("Digit five","245"),("Multiply","0"),
@@ -178,13 +188,18 @@ static class BrowserCheck
                 }
             }
             if(Display()!="Display is 8820") throw new Exception("Dynamic Calculator steps did not verify 8820");
-            Console.WriteLine("Verified 8820 through dynamically scoped native clicks without additional authorization");
+            Console.WriteLine($"Native benchmark seven scoped Calculator clicks {multiAction.Elapsed.TotalMilliseconds:F1}ms, verified 8820");
             string keyed;
-            try { keyed=await WindowsTools.EnterCalculation(hwnd,calculation,Display,"test",token); }
+            multiAction.Restart();
+            var calculatorMetrics=new List<string>();
+            try {
+                keyed=await WindowsTools.EnterCalculation(hwnd,calculation,Display,"test",token,
+                    measure:(stage,ms)=>calculatorMetrics.Add($"{stage}={ms:F1}ms"));
+            }
             catch(Exception ex) { throw new InvalidOperationException($"Calculator native sequence ended at {Display()}",ex); }
             if(!keyed.Contains("8820") || Display()!="Display is 8820")
                 throw new Exception("Native Calculator key sequence did not verify 8820");
-            Console.WriteLine("Verified Calculator native keystrokes and display readback");
+            Console.WriteLine($"Native benchmark Calculator batch {string.Join(" ",calculatorMetrics)} total={multiAction.Elapsed.TotalMilliseconds:F1}ms, verified 8820");
             var changed=Inspect();
             var document=changed.Controls.First(x=>x.Kind==50030);
             await WindowsTools.Act(changed,document,new Proposal("scroll",document.Id,"down",""),token);

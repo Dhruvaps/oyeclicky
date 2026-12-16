@@ -72,7 +72,7 @@ internal static class WindowsTools
         if (editor.CurrentProcessId==document.Pid && editor.CurrentIsPassword==0 &&
             editor.CurrentControlType is 50004 or 50030) {
             Func<string>? read=editor.GetCurrentPattern(10014) is IUIAutomationTextPattern text
-                ? ()=>text.DocumentRange.GetText(1024)
+                ? ()=>text.DocumentRange.GetText(12002)
                 : editor.GetCurrentPattern(10002) is IUIAutomationValuePattern value && value.CurrentIsReadOnly==0
                     ? ()=>value.CurrentValue : null;
             if (read!=null) {
@@ -90,7 +90,7 @@ internal static class WindowsTools
         return ()=>{
             RequireFocus(document.Handle,token);
             if(FocusedEdit(document)!=edit) throw new InvalidOperationException("Notepad editor focus changed");
-            var text=new StringBuilder(1024);
+            var text=new StringBuilder(12002);
             if (SendMessageTimeoutW(edit,0x000D,(nuint)text.Capacity,text,2,500,out _)==0)
                 throw new IOException("Could not read the Notepad document");
             return text.ToString();
@@ -219,17 +219,34 @@ internal static class WindowsTools
     }
     public static void Validate(WindowView view,ControlRef item,CancellationToken token) => Resolve(view,item,token);
 
+    internal static ControlRef? RefreshControl(WindowView view,ControlRef item,CancellationToken token)
+    {
+        if(Pid(view.Handle)!=view.Pid || !IsWindowVisible(view.Handle)) return null;
+        var client=Client();
+        var walker=client.ControlViewWalker;
+        var element=Elements(client,view.Handle,token).FirstOrDefault(candidate=>Id(candidate)==item.Identity);
+        return element==null?null:Describe(element,item.Id,walker);
+    }
+
     static void RequireFocus(nint h,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if(GetForegroundWindow()!=h) throw new InvalidOperationException("Focus changed. Input blocked.");
     }
-    static async Task Focus(WindowView view,CancellationToken token) {
+    static Task Focus(WindowView view,CancellationToken token)
+    {
         VerifyWindow(view);
+        return Focus(view.Handle,token);
+    }
+
+    static async Task Focus(nint handle,CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
-        SetForegroundWindow(view.Handle);
-        await Task.Delay(180,token);
-        RequireFocus(view.Handle,token);
+        if(GetForegroundWindow()!=handle) {
+            SetForegroundWindow(handle);
+            await Wait(()=>GetForegroundWindow()==handle,token,5);
+        }
+        RequireFocus(handle,token);
     }
     static void Keys(nint h,CancellationToken token,params ushort[] keys)
     {
@@ -245,14 +262,37 @@ internal static class WindowsTools
         return Wait(()=>pid>0 && Pid(window)==pid && Name(window).Contains(title,StringComparison.OrdinalIgnoreCase),token);
     }
 
+    public static Task Watch(nint window,string expected,CancellationToken token)
+    {
+        if(window==0 || string.IsNullOrWhiteSpace(expected) || expected.Length>200)
+            throw new ArgumentException("A visible window and expected title or control are required.");
+        int pid=Pid(window);
+        const string prefix="control:";
+        if(!expected.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))
+            return Wait(()=>pid>0 && Pid(window)==pid && Name(window).Contains(expected,StringComparison.OrdinalIgnoreCase),token,100);
+
+        string label=expected[prefix.Length..].Trim();
+        if(label.Length==0) throw new ArgumentException("Expected control name is empty.");
+        var ui=Client();
+        var condition=ui.CreatePropertyCondition(30005,label);
+        return Wait(()=>{
+            if(pid<=0 || Pid(window)!=pid) throw new InvalidOperationException("The guide window closed.");
+            var element=ui.ElementFromHandle(window).FindFirst(TreeScope.TreeScope_Descendants,condition);
+            return element!=null && element.CurrentIsOffscreen==0;
+        },token,100);
+    }
+
     static async Task Wait(Func<bool> check,CancellationToken token,int attempts=24)
     {
-        token.ThrowIfCancellationRequested();
-        if(check()) return;
-        for(int i=0;i<attempts;i++) {
-            await Task.Delay(200,token);
+        var clock=Stopwatch.StartNew();
+        int deadline=attempts*200;
+        do {
+            token.ThrowIfCancellationRequested();
+            var changed=DesktopChanges.Next();
             if(check()) return;
-        }
+            try { await changed.WaitAsync(TimeSpan.FromMilliseconds(55),token); }
+            catch(TimeoutException) { }
+        } while(clock.ElapsedMilliseconds<deadline);
         throw new InvalidOperationException("Outcome unverified. No automatic retry.");
     }
     public static string Program(string value) => value.ToLowerInvariant() switch {
@@ -364,14 +404,17 @@ internal static class WindowsTools
         return window;
     }
 
-    internal static async Task<string> RunRoutine(Routine routine,nint target,CancellationToken token)
+    internal static async Task<string> RunRoutine(Routine routine,nint target,CancellationToken token,nint clipboardOwner=0,Action<string,double>? measure=null)
     {
         token.ThrowIfCancellationRequested();
         switch(routine.Action) {
+            case "calculationError": throw new ArgumentException(routine.Text);
             case "calculate":
-                var calculation=Calculation.Parse("calculate "+routine.Text)
+                var computation=Stopwatch.StartNew();
+                var calculation=Calculation.ReadExpression(routine.Text)
                     ?? throw new InvalidOperationException("Unsupported Calculator expression.");
-                return await Calculate(calculation,token);
+                measure?.Invoke("arithmetic",computation.Elapsed.TotalMilliseconds);
+                return await Calculate(calculation,token,measure);
             case "open":
                 await Open(routine.App,token);
                 return $"Opened {routine.App}.";
@@ -385,6 +428,7 @@ internal static class WindowsTools
                 await Search(Inspect(tab,token),routine.Text,token);
                 return "Opened a new Chrome tab and verified the search results.";
             case "type":
+                var typing=Stopwatch.StartNew();
                 nint notepad=FindApp("notepad");
                 if(notepad==0) notepad=await Open("notepad",token);
                 var document=Inspect(notepad,token);
@@ -411,8 +455,20 @@ internal static class WindowsTools
                 },token);
                 RequireFocus(destination,token);
                 if (read!().TrimEnd('\r','\n').Length!=0) throw new InvalidOperationException("Notepad document is no longer blank");
-                TextInput(destination,routine.Text,token);
-                await Wait(()=>read().TrimEnd('\r','\n')==routine.Text,token);
+                measure?.Invoke("editor ready",typing.Elapsed.TotalMilliseconds);
+                typing.Restart();
+                using(var paste=routine.Text.Length>=512?ClipboardPaste.TrySet(clipboardOwner,routine.Text):null) {
+                    if(paste==null) TextInput(destination,routine.Text,token);
+                    else {
+                        if(!paste.StillCurrent || read().TrimEnd('\r','\n').Length!=0)
+                            throw new InvalidOperationException("The editor or clipboard changed before paste.");
+                        Keys(destination,token,17,86);
+                    }
+                    measure?.Invoke("dispatch",typing.Elapsed.TotalMilliseconds);
+                    typing.Restart();
+                    await Wait(()=>read().TrimEnd('\r','\n')==routine.Text,token);
+                    measure?.Invoke("verify",typing.Elapsed.TotalMilliseconds);
+                }
                 return "Typed and verified the text in a new Notepad document.";
             case "scroll":
                 var view=Inspect(target,token);
@@ -429,31 +485,37 @@ internal static class WindowsTools
         }
     }
 
-    public static async Task<string> Calculate(Calculation calculation,CancellationToken token)
+    public static async Task<string> Calculate(Calculation calculation,CancellationToken token,Action<string,double>? measure=null)
     {
-        calculation.Evaluate();
+        var clock=Stopwatch.StartNew();
         nint handle=FindApp("calculator");
         if(handle==0) handle=await Open("calculator",token);
-        var view=Inspect(handle,token);
-        await Focus(view,token);
+        int pid=Pid(handle);
+        await Focus(handle,token);
+        measure?.Invoke("activation",clock.Elapsed.TotalMilliseconds);
 
-        // Alt+1 requests Standard mode; Escape clears the active calculation.
-        Keys(handle,token,18,49);
-        await Task.Delay(200,token);
-        return await EnterCalculation(handle,calculation,ReadDisplay,"Calculator",token);
-
-        string? ReadDisplay()
+        // Microsoft Calculator uses Alt+1 for Standard and Alt+2 for Scientific.
+        var inspection=Client();
+        var result=inspection.CreateOrCondition(
+            inspection.CreatePropertyCondition(30011,"CalculatorResults"),
+            inspection.CreatePropertyCondition(30011,"CalculatorAlwaysOnTopResults"));
+        var expression=inspection.CreatePropertyCondition(30011,"CalculatorExpression");
+        IUIAutomationElement? Find(IUIAutomationCondition condition)
         {
-            if(Pid(handle)!=view.Pid || !IsApp(handle,"calculator"))
+            if(Pid(handle)!=pid || !IsApp(handle,"calculator"))
                 throw new InvalidOperationException("Calculator changed during the operation.");
-            var elements=Elements(Client(),handle,token);
-            return elements.FirstOrDefault(element=>element.CurrentAutomationId=="CalculatorResults")?.CurrentName;
+            return inspection.ElementFromHandle(handle).FindFirst(TreeScope.TreeScope_Descendants,condition);
         }
+
+        return await EnterCalculation(handle,calculation,()=>Find(result)?.CurrentName,"Calculator",token,
+            modeKey:calculation.Scientific?(ushort)50:(ushort)49,measure:measure,
+            readExpression:()=>Find(expression)?.CurrentName);
     }
 
     internal static async Task<string> EnterCalculation(nint handle,Calculation calculation,Func<string?> readDisplay,
-        string app,CancellationToken token)
+        string app,CancellationToken token,ushort modeKey=0,Action<string,double>? measure=null,Func<string?>? readExpression=null)
     {
+        var clock=Stopwatch.StartNew();
         decimal expected=calculation.Evaluate();
         bool DisplayMatches(decimal number) {
             RequireFocus(handle,token);
@@ -462,26 +524,89 @@ internal static class WindowsTools
                 Calculation.MatchesDisplay(label,number,System.Globalization.CultureInfo.GetCultureInfo("en-US"));
         }
 
+        await Wait(()=>ModifiersReleased(handle,token),token,3);
+        if(modeKey!=0) Keys(handle,token,18,modeKey);
+        // Clear is a separate verified boundary. Calculator must process the mode and clear before the batch.
         Keys(handle,token,27);
-        await Wait(()=>DisplayMatches(0),token);
-        foreach(char digit in calculation.Left.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            Keys(handle,token,(ushort)digit);
-        Keys(handle,token,calculation.Operator switch { "*" => (ushort)106, "+" => 107, "-" => 109, "/" => 111,
-            _ => throw new ArgumentException("Unsupported operator") });
-        foreach(char digit in calculation.Right.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            Keys(handle,token,(ushort)digit);
-        Keys(handle,token,13);
-        await Wait(()=>DisplayMatches(expected),token);
-        return $"{calculation.Expression} = {expected:0.##############}. Verified on the {app} display.";
+        await Wait(()=>DisplayMatches(0) && string.IsNullOrWhiteSpace(readExpression?.Invoke()),token);
+        measure?.Invoke("ready",clock.Elapsed.TotalMilliseconds);
+        clock.Restart();
+        var entries=new List<Input>(calculation.NativeExpression.Length*2+2);
+        foreach(char key in calculation.NativeExpression) {
+            if(key is '(' or ')' or '^') AppendUnicode(entries,key);
+            else AppendKey(entries,key switch {
+                '*' => 106,'+' => 107,'-' => 109,'/' => 111,'.' => 110,
+                >= '0' and <= '9'=>(ushort)key,
+                _=>throw new InvalidOperationException("Unsupported Calculator key.")
+            });
+        }
+        AppendKey(entries,13);
+        Dispatch(handle,entries.ToArray(),token);
+        measure?.Invoke("dispatch",clock.Elapsed.TotalMilliseconds);
+        clock.Restart();
+        await Wait(()=>DisplayMatches(expected) && (readExpression==null ||
+            readExpression()?.Contains('=')==true || calculation.NativeExpression.All(char.IsAsciiDigit)),token);
+        measure?.Invoke("verify",clock.Elapsed.TotalMilliseconds);
+        return $"{calculation.Expression} = {expected:G29}. Verified on the {app} display.";
     }
 
-    static void TextInput(nint window,string text,CancellationToken token)
+    static void AppendKey(List<Input> entries,ushort key)
     {
-        var events=text.SelectMany(character=>new[]{
-            new Input{type=1,code=character,flags=4},new Input{type=1,code=character,flags=6}
-        }).ToArray();
+        entries.Add(new Input{type=1,key=key});
+        entries.Add(new Input{type=1,key=key,flags=2});
+    }
+
+    static void AppendUnicode(List<Input> entries,char character)
+    {
+        entries.Add(new Input{type=1,code=character,flags=4});
+        entries.Add(new Input{type=1,code=character,flags=6});
+    }
+
+    static bool ModifiersReleased(nint window,CancellationToken token)
+    {
         RequireFocus(window,token);
-        if (SendInput((uint)events.Length,events,40)!=events.Length) throw new IOException("Text input was blocked");
+        return GetAsyncKeyState(16)>=0 && GetAsyncKeyState(17)>=0 && GetAsyncKeyState(18)>=0 &&
+            GetAsyncKeyState(91)>=0 && GetAsyncKeyState(92)>=0;
+    }
+
+    static void Dispatch(nint window,Input[] events,CancellationToken token)
+    {
+        if(!ModifiersReleased(window,token))
+            throw new InvalidOperationException("Release the modifier keys before sending the batch.");
+        if(SendInput((uint)events.Length,events,40)!=events.Length) throw new IOException("Input was blocked or partial. No retry was sent.");
+    }
+
+    [DllImport("user32")] static extern short GetAsyncKeyState(int key);
+
+    internal static void TextInput(nint window,string text,CancellationToken token)
+    {
+        if(text.Length>12000 || text.Any(c=>char.IsControl(c) && c is not ('\r' or '\n')))
+            throw new ArgumentException("Text input is too long or contains unsupported controls.");
+        var entries=new List<Input>(text.Length*2);
+        // Insert text without shortcuts. Native Enter is safe only in a verified multiline editor.
+        foreach(char character in text.Replace("\r\n","\n").Replace('\r','\n')) {
+            if(character=='\n') AppendKey(entries,13);
+            else AppendUnicode(entries,character);
+        }
+        if(entries.Count>0) Dispatch(window,entries.ToArray(),token);
+    }
+
+    internal static async Task BenchmarkText(WindowView view,ControlRef item,string text,bool batch,
+        Action<string,double> measure,CancellationToken token)
+    {
+        await Focus(view,token);
+        var control=Resolve(view,item,token);
+        var value=(IUIAutomationValuePattern)control.GetCurrentPattern(10002);
+        value.SetValue("");
+        control.SetFocus();
+        await Wait(()=>FocusedControl(view.Handle,item.Identity,token) && value.CurrentValue=="",token);
+        var watch=Stopwatch.StartNew();
+        if(batch) TextInput(view.Handle,text,token);
+        else foreach(char character in text) TextInput(view.Handle,character.ToString(),token);
+        measure("dispatch",watch.Elapsed.TotalMilliseconds);
+        watch.Restart();
+        await Wait(()=>FocusedControl(view.Handle,item.Identity,token) && value.CurrentValue==text,token);
+        measure("verify",watch.Elapsed.TotalMilliseconds);
     }
 
     static int Tabs(WindowView view) => view.Controls.Count(x=>x.Kind==50019);
@@ -647,7 +772,7 @@ internal static class WindowsTools
                     throw new InvalidOperationException("The requested field did not receive focus.");
                 TextInput(view.Handle,proposal.Value,token);
                 await Wait(()=>FocusedControl(view.Handle,item.Identity,token) &&
-                    text.DocumentRange.GetText(1024).TrimEnd('\r','\n')==proposal.Value,token);
+                    text.DocumentRange.GetText(12002).TrimEnd('\r','\n')==proposal.Value,token);
                 break;
             case "scroll":
                 var scroll=(IUIAutomationScrollPattern)e.GetCurrentPattern(10004);
