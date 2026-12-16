@@ -23,6 +23,11 @@ sealed partial class Assistant
         try {
             await Task.Delay(1500);
             Log($"Registered stop={stopKey}, talk={talkKey}, foreground resolved={GetForegroundWindow()!=0}");
+            var hwnd=WinRT.Interop.WindowNative.GetWindowHandle(panel!);
+            var view=await Task.Run(()=>WindowsTools.Inspect(hwnd,CancellationToken.None));
+            var button=view.Controls.First(c=>c.Kind==50000 && c.Name.Contains("Stop"));
+            await Task.Run(()=>WindowsTools.Validate(view,button,CancellationToken.None));
+            Log($"UIA verified {view.Controls.Count} controls, stop at {button.X},{button.Y}");
             using var proc=Process.GetCurrentProcess();
             var cpu=proc.TotalProcessorTime;
             var clock=Stopwatch.StartNew();

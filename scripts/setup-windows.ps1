@@ -75,5 +75,10 @@ try {
     foreach ($name in 'OyeClicky.exe','Microsoft.UI.Xaml.dll','coreclr.dll','sherpa-onnx-c-api.dll','onnxruntime.dll',$index) {
         if (!(Test-Path "$out\$name" -PathType Leaf)) { throw "Missing $name" }
     }
+    $codex = Join-Path $out 'codex'
+    & "$PSScriptRoot/setup-codex.ps1" -Destination $codex
+    $profileDir = Join-Path $env:TEMP ("oye-protocol-" + [guid]::NewGuid())
+    dotnet run --project Checks -c Release --no-build -- --protocol "$codex/codex-x86_64-pc-windows-msvc.exe" $profileDir
+    if ($LASTEXITCODE) { throw 'Codex protocol failed' }
     Copy-Item "$PSScriptRoot/setup-voice.ps1" $out -Force
 } finally { Pop-Location }

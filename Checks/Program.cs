@@ -24,6 +24,25 @@ var tests = new (string Name, Func<bool> Run)[] {
     ("partial PCM", () => Rejects<ArgumentException>(() => Models.Pcm16([1],1))),
     ("sentence split", () => Models.Phrases("One. Two?").SequenceEqual(["One.","Two?"])),
     ("phrase bound", () => Models.Phrases(new string('x',321)).Select(s=>s.Length).SequenceEqual([160,160,1])),
+    ("stop priority", () => Proposal.Stop(" Stop! ") && !Proposal.Stop("stopwatch")),
+    ("screen trigger", () => Proposal.NeedsScreen("What is currently on my screen?") && !Proposal.NeedsScreen("What's a star?")),
+    ("no command execution", () => Rejects<InvalidDataException>(() => Proposal.Parse("""{"action":"shell","target":0,"value":"","reply":""}"""))),
+    ("no control characters", () => Rejects<InvalidDataException>(() => Proposal.Parse("""{"action":"type","target":2,"value":"a\nb","reply":""}"""))),
+    ("encoded search", () => Proposal.SearchUrl("a&b")=="https://www.google.com/search?q=a%26b"),
+    ("negative control", () => Rejects<InvalidDataException>(() => Proposal.Parse("""{"action":"point","target":-2,"value":"","reply":""}"""))),
+    ("incremental speech", () => {
+        var stream=new ReplyStream();
+        string spoken="";
+        stream.Append("{\"action\":\"answer\",\"target\":0,\"value\":\"\",\"reply\":\"One. Tw",s=>spoken+=s);
+        if(spoken!="One.") return false;
+        stream.Append("o\"}",s=>spoken+=s);
+        return stream.Finish(s=>spoken+=s).Reply==spoken && spoken=="One. Two";
+    }),
+    ("no speech from tools", () => {
+        var stream=new ReplyStream();
+        stream.Append("""{"action":"click","target":1,"value":"","reply":"Unsafe."}""",_=>throw new Exception());
+        return stream.Finish(_=>throw new Exception()).Action=="click";
+    }),
     ("origin", () => screen.Target(0,0) == (-3440,-200)),
     ("inclusive edge", () => screen.Target(1,1) == (-1,1239)),
     ("center", () => screen.Target(.5,.5) == (-1720,520)),
@@ -46,3 +65,27 @@ static bool Rejects<T>(Action action) where T : Exception
 }
 
 if (args is ["--voice",var root]) await AudioCheck.Run(root);
+
+if (args is ["--codex",var exe,var path]) {
+    using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(85));
+    using var client=new CodexClient(exe,path,limit.Token,false);
+    if(!await client.Connect()) throw new InvalidOperationException("Not signed in");
+    Console.WriteLine("Codex account found");
+    string id=await client.Thread(null);
+    Console.WriteLine("Thread started");
+    var result=await client.Ask(id,"What is the square root of 81? Reply briefly in digits.",null,Console.Write);
+    if(result.Action!="answer"||!result.Reply.Contains('9')) throw new Exception("Unexpected response");
+    Console.WriteLine(" • live turn passed");
+    using var resumed=new CodexClient(exe,path,limit.Token,false);
+    await resumed.Connect();
+    if(await resumed.Thread(id)!=id) throw new Exception("Wrong session");
+    var next=await resumed.Ask(id,"Double your last numeric answer. Use digits.",null,Console.Write);
+    if(!next.Reply.Contains("18")) throw new Exception("Conversation recall failed");
+    Console.WriteLine(" • live recall passed");
+}
+if(args is ["--protocol",var binary,var folder]) {
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    using var client=new CodexClient(binary,folder,timeout.Token);
+    if(await client.Connect()) throw new Exception("Unexpected authentication in isolated home");
+    Console.WriteLine("Codex protocol checks passed");
+}

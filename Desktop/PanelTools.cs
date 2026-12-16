@@ -103,9 +103,10 @@ sealed partial class Assistant
         var sampler = new DispatcherTimer { Interval=TimeSpan.FromSeconds(1) };
         var release = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(20) };
         void Stop() {
-            held=false; release.Stop(); capture?.Cancel(); HaltAudio();
+            held=false; release.Stop(); capture?.Cancel(); CancelAgent(); HaltAudio();
             toggle.IsOn=false; preview.Source=null; info.Text="Stopped"; speech.Text="";
         }
+        SetupCompanion(stack,toggle,Stop,excluded);
         stop.Click += (_,_) => Stop();
         release.Tick += (_,_) => {
             if (held && (GetAsyncKeyState(key)>=0 || GetAsyncKeyState(17)>=0 || GetAsyncKeyState(18)>=0)) {
@@ -151,6 +152,7 @@ sealed partial class Assistant
             var now=process.TotalProcessorTime;
             var elapsed=clock.Elapsed;
             clock.Restart();
+            ObserveWindow();
             current.Text=Foreground();
             metrics.Text=$"CPU {Diagnostics.Cpu(now-prior,elapsed,Environment.ProcessorCount):F1}% • RAM {process.WorkingSet64/1048576.0:F1} MiB • ring {updates/elapsed.TotalSeconds:F1} updates/s";
             updates=0; prior=now;

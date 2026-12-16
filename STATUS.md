@@ -44,3 +44,7 @@ Windows run 49701015091 built the capture milestone and passed 21 checks. The su
 Windows run 49701603862 passed the model test but its optional launch probe exited early (0xC000027B). Avoid that artifact. UI controls now initialize during launch and the scroll container owns the panel from creation. The workflow now requires process launch and records managed launch exceptions on the runner.
 
 Windows run 49702856157 resolved the launch failure after adding WinUI framework metadata and ensuring the controls PRI was available. The hosted runner launched, registered marker exclusion, acquired a WGC frame and exited cleanly. Silence, active ASR cancellation, pre-cancellation and Kokoro phrase cancellation were tested alongside the complete sentence regression. See BENCHMARK_RESULTS.md for scope.
+
+## Companion implementation
+
+The original laptop baseline is preserved in fe5cb18. Managed compilation and 33 checks passed locally. The official app-server handshake succeeded in an isolated signed-out profile. The cloud session also recognized an existing ChatGPT sign-in and created a thread. The first model turn timed out while reconnecting and this cloud proxy denied the Codex service with HTTP 403. No live conversation, vision, AI-directed action or spoken answer has been verified. Browser sign-in and interactive A–D remain pending.

@@ -63,6 +63,7 @@ sealed partial class Assistant : Application
             if (toggle.IsOn) timer.Start();
             else {
                 timer.Stop();
+                pin=null;
                 marker.AppWindow.Hide();
                 status.Text = "Pointer off";
             }
@@ -74,6 +75,7 @@ sealed partial class Assistant : Application
                 status.Text = "Cursor unavailable";
                 return;
             }
+            if (pin is { } destination) p=destination;
             if (GetDpiForMonitor(MonitorFromPoint(p,2),0,out var dpi,out _) != 0) dpi = GetDpiForWindow(handle);
             var size = MonitorBounds.Pixels(48, dpi == 0 ? 96u : dpi);
             marker.AppWindow.MoveAndResize(new(p.X-size/2, p.Y-size/2, size, size));

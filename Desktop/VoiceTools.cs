@@ -44,6 +44,7 @@ sealed partial class Assistant
     partial void Talk(bool down)
     {
         if (!down) { releaseMic?.Cancel(); return; }
+        CancelAgent();
         var release = new CancellationTokenSource();
         RunAudio((source, report)=>Record(release.Token,source.Token,report),release);
     }
@@ -68,6 +69,7 @@ sealed partial class Assistant
             if (closed || turn!=source || source.IsCancellationRequested) return;
             if (text!=null) readback.Text=text;
             speech.Text=text switch { null=>"Playback complete", ""=>"No speech detected", _=>"Transcript ready" };
+            if(text!=null) onTranscript?.Invoke(text);
         } catch (OperationCanceledException) {
             if (!closed && turn==source) speech.Text="Audio stopped";
         } catch (Exception ex) {
