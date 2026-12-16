@@ -40,7 +40,8 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
     public VisualScene Validated()
     {
         if(Objects==null || Objects.Length>MaxObjects ||
-            Objects.Sum(o=>o?.Points?.Length??0)>900)
+            Objects.Sum(o=>o?.Points?.Length??0)>900 ||
+            Objects.Count(o=>o!=null && IsModel(o.Kind))>8)
             throw new InvalidDataException("Drawing has too many objects or points.");
         var ids=new HashSet<string>(StringComparer.Ordinal);
         foreach(var o in Objects) {

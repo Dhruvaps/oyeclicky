@@ -264,15 +264,16 @@ sealed partial class Assistant
     {
         var display=MonitorFromWindow(window,2);
         var bounds=DisplayBounds(display);
+        var area=crop?WindowArea(window,bounds):bounds;
         var result=await Task.Run(()=>Capture.Snapshot(display,token),token);
         using var frame=result.Frame;
         token.ThrowIfCancellationRequested();
-        if(frame.PixelWidth!=bounds.Width || frame.PixelHeight!=bounds.Height || DisplayBounds(display)!=bounds)
-            throw new IOException("Monitor geometry changed while capturing");
+        if(frame.PixelWidth!=bounds.Width || frame.PixelHeight!=bounds.Height || DisplayBounds(display)!=bounds ||
+            MonitorFromWindow(window,2)!=display || (crop && WindowArea(window,bounds)!=area))
+            throw new IOException("Screen geometry changed while capturing");
         using var stream=new InMemoryRandomAccessStream();
         var encoder=await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId,stream);
         encoder.SetSoftwareBitmap(frame);
-        var area=crop?WindowArea(window,bounds):bounds;
         double scale=Math.Min(1,1920.0/Math.Max(area.Width,area.Height));
         uint width=(uint)Math.Max(1,Math.Round(frame.PixelWidth*scale));
         uint height=(uint)Math.Max(1,Math.Round(frame.PixelHeight*scale));
@@ -602,15 +603,18 @@ sealed partial class Assistant
                     var drawing=VisualScene.Parse(proposal.Value);
                     var area=screen?.DisplayArea??VisualArea(target);
                     if(screen!=null) {
-                        if(!share.IsOn || MonitorFromWindow(target,2)!=screen.Display ||
+                        if(!share.IsOn || Stopwatch.GetElapsedTime(screen.CapturedAt)>TimeSpan.FromSeconds(30) ||
+                            MonitorFromWindow(target,2)!=screen.Display ||
                             DisplayBounds(screen.Display)!=area ||
                             (screen.Bounds!=area && WindowArea(target,area)!=screen.Bounds))
                             throw new InvalidOperationException("Screen geometry changed. Inspect again before drawing.");
                         drawing=new(drawing.Objects.Select(o=>o with {Points=o.Points.Select(p=>
                             ContextSelection.Map(p,screen.Bounds,area)).ToArray()}).ToArray());
                     }
+                    long previousFrame=visuals.Frames;
                     visuals.Replace(drawing,area,atSpeech:aloud);
-                    observation="VERIFIED displayed the retained drawing. Finish with the spoken explanation.";
+                    if(drawing.Objects.Length>0) await visuals.VerifyPresented(previousFrame,token);
+                    observation=drawing.Objects.Length==0?"VERIFIED cleared the drawing.":"VERIFIED sent the retained drawing to the overlay. Finish with the spoken explanation.";
                     continue;
                 }
                 if (proposal.Action is "inspect" or "observe") {

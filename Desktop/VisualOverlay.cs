@@ -78,12 +78,25 @@ internal sealed class VisualOverlay : IDisposable
     public void Replace(VisualScene replacement,MonitorBounds area,bool atSpeech=false)
     {
         replacement=replacement.Validated();
+        PresentError=null;
         if(replacement.Objects.Length>0) EnsureWindow();
         Remember();
         scene=replacement;
         speechPending=atSpeech && replacement.Objects.Any(o=>o.Delay>0);
         ResetTime();
         Place(area);
+    }
+
+    public async Task VerifyPresented(long previousFrame,CancellationToken token)
+    {
+        long start=Stopwatch.GetTimestamp();
+        while((Frames<=previousFrame || !Visible) && Stopwatch.GetElapsedTime(start)<TimeSpan.FromSeconds(3)) {
+            token.ThrowIfCancellationRequested();
+            if(PresentError is { } error) throw new IOException(error);
+            await Task.Delay(25,token);
+        }
+        token.ThrowIfCancellationRequested();
+        if(Frames<=previousFrame || !Visible) throw new IOException("The drawing did not reach the desktop.");
     }
 
     public void Guide(int x,int y,MonitorBounds area,string? label,int? number=null)

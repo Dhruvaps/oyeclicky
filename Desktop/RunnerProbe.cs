@@ -61,9 +61,10 @@ sealed partial class Assistant
             new("cube","cube",[new(.28,.52),new(.59,.88)],Motion:"spin",Axis:"xyz",Fill:true)
         ]);
         var compile=Stopwatch.StartNew();
+        long previousFrame=visuals.Frames;
         visuals.Replace(VisualScene.Parse(sample.Serialize()),bounds);
         double dispatch=compile.Elapsed.TotalMilliseconds;
-        await Task.Delay(400);
+        await visuals.VerifyPresented(previousFrame,CancellationToken.None);
         DwmFlush();
         uint excludedPaint=Pixel(origin),drawn,uncovered;
         if(!SetWindowDisplayAffinity(visuals.Handle,0))
@@ -174,6 +175,11 @@ sealed partial class Assistant
                 await DisplayFrame(fallback,deadline.Token);
                 Log("DXGI preview assigned");
             }
+            var cropped=await MonitorImage(hwnd,deadline.Token,true);
+            if(cropped.DisplayArea!=DisplayBounds(cropped.Display) || cropped.Bounds==cropped.DisplayArea ||
+                !cropped.Url.StartsWith("data:image/jpeg;base64,",StringComparison.Ordinal))
+                throw new InvalidOperationException("Target-window screenshot crop did not verify.");
+            Log($"Screen context crop verified {cropped.DisplayArea.Width}x{cropped.DisplayArea.Height} to {cropped.Bounds.Width}x{cropped.Bounds.Height}");
             if(Environment.GetCommandLineArgs().Contains("--runner-soak")) {
                 toggle.IsOn=false;
                 var soak=Stopwatch.StartNew();

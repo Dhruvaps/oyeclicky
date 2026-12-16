@@ -33,6 +33,7 @@ internal static class WindowsTools
         [FieldOffset(12)] public uint flags;
         [FieldOffset(8)] public int mouseX;
         [FieldOffset(12)] public int mouseY;
+        [FieldOffset(16)] public int mouseData;
         [FieldOffset(20)] public uint mouseFlags;
     }
     [DllImport("user32")] static extern bool EnumWindows(WindowCallback callback,nint parameter);
@@ -680,16 +681,53 @@ internal static class WindowsTools
             throw new IOException("Windows blocked pointer input");
     }
 
+    static Input PointerMove(int x,int y)
+    {
+        var desktop = new MonitorBounds(GetSystemMetrics(76),GetSystemMetrics(77),
+            GetSystemMetrics(78),GetSystemMetrics(79));
+        var (absoluteX,absoluteY)=desktop.NativePointerPoint(x,y);
+        return new(){mouseX=absoluteX,mouseY=absoluteY,mouseFlags=0xE001};
+    }
+
     static void MovePointer(nint window,int x,int y,CancellationToken token)
     {
         RequireFocus(window,token);
         if(!VisiblePoint(window,x,y)) throw new InvalidOperationException("The pointer target is covered or outside the window.");
-        var desktop = new MonitorBounds(GetSystemMetrics(76),GetSystemMetrics(77),
-            GetSystemMetrics(78),GetSystemMetrics(79));
-        var (absoluteX,absoluteY)=desktop.NativePointerPoint(x,y);
-        Mouse([new(){mouseX=absoluteX,mouseY=absoluteY,mouseFlags=0xE001}]);
+        Mouse([PointerMove(x,y)]);
         if(!GetCursorPos(out var position) || position.X!=x || position.Y!=y)
             throw new InvalidOperationException("Pointer did not reach the requested control.");
+    }
+
+    static async Task Scroll(WindowView view,ControlRef item,IUIAutomationElement element,bool up,CancellationToken token)
+    {
+        var pattern=(IUIAutomationScrollPattern)element.GetCurrentPattern(10004);
+        double start=pattern.CurrentVerticalScrollPercent;
+        if(pattern.CurrentVerticallyScrollable==0 || (up?start<=0:start>=100))
+            throw new InvalidOperationException(up?"Already at the top or not scrollable.":"Already at the bottom or not scrollable.");
+        bool browser=view.App.Equals("chrome",StringComparison.OrdinalIgnoreCase) && item.Kind==50030;
+        System.Drawing.Point? original=null;
+        try {
+            if(browser) {
+                if(GetCursorPos(out var cursor)) original=cursor;
+                MovePointer(view.Handle,item.X,item.Y,token);
+                if(!VisiblePoint(view.Handle,item.X,item.Y))
+                    throw new InvalidOperationException("The scroll target is covered.");
+                Dispatch(view.Handle,[new(){mouseData=up?360:-360,mouseFlags=0x800}],token);
+            } else {
+                RequireFocus(view.Handle,token);
+                pattern.Scroll(ScrollAmount.ScrollAmount_NoAmount,
+                    up?ScrollAmount.ScrollAmount_LargeDecrement:ScrollAmount.ScrollAmount_LargeIncrement);
+            }
+            await Wait(()=>{
+                RequireFocus(view.Handle,token);
+                var current=(IUIAutomationScrollPattern)element.GetCurrentPattern(10004);
+                double position=current.CurrentVerticalScrollPercent;
+                return up?position<start:position>start;
+            },token);
+        } finally {
+            if(original is { } before && GetCursorPos(out var now) && now.X==item.X && now.Y==item.Y &&
+                GetForegroundWindow()==view.Handle) Mouse([PointerMove(before.X,before.Y)]);
+        }
     }
 
     static bool Changed(WindowView view,ControlRef item,CancellationToken token)
@@ -785,23 +823,8 @@ internal static class WindowsTools
                     text.DocumentRange.GetText(12002).TrimEnd('\r','\n')==proposal.Value,token);
                 break;
             case "scroll":
-                var scroll=(IUIAutomationScrollPattern)e.GetCurrentPattern(10004);
-                double start=scroll.CurrentVerticalScrollPercent;
-                bool up=proposal.Value=="up";
-                if(!up && proposal.Value!="down") throw new ArgumentException("Invalid direction");
-                if(scroll.CurrentVerticallyScrollable==0 || (up?start<=0:start>=100))
-                    throw new InvalidOperationException(up?"Already at the top or not scrollable.":"Already at the bottom or not scrollable.");
-                RequireFocus(view.Handle,token);
-                double viewport=scroll.CurrentVerticalViewSize;
-                double page=Math.Clamp(85*viewport/Math.Max(1,100-viewport),1,100);
-                double next=Math.Clamp(start+(up?-page:page),0,100);
-                scroll.SetScrollPercent(-1,next);
-                await Wait(()=>{
-                    RequireFocus(view.Handle,token);
-                    var current=(IUIAutomationScrollPattern)e.GetCurrentPattern(10004);
-                    double position=current.CurrentVerticalScrollPercent;
-                    return up?position<start:position>start;
-                },token);
+                if(proposal.Value is not ("up" or "down")) throw new ArgumentException("Invalid direction");
+                await Scroll(view,item,e,proposal.Value=="up",token);
                 break;
             case "expand":
                 if(e.GetCurrentPattern(10005) is not IUIAutomationExpandCollapsePattern expansion)
