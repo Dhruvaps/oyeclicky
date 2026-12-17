@@ -24,7 +24,35 @@ internal sealed class LayeredDrawingSurface : IDisposable
         }
     }
 
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    unsafe delegate int BufferPtrFn(nint instance, out byte* value);
+
+    public unsafe void Present(MonitorBounds bounds, Windows.Storage.Streams.IBuffer pixels)
+    {
+        EnsureSurface(bounds);
+        int size = checked(width * height * 4);
+        if ((int)pixels.Length != size) throw new IOException("Drawing frame dimensions changed.");
+        nint objPtr = ((WinRT.IWinRTObject)pixels).NativeObject.ThisPtr;
+        var iid = new Guid("905a0fef-bc53-11df-8c49-001e4fc686da");
+        Marshal.ThrowExceptionForHR(Marshal.QueryInterface(objPtr, in iid, out nint accessPtr));
+        try {
+            var fn = Marshal.GetDelegateForFunctionPointer<BufferPtrFn>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(accessPtr), 3 * IntPtr.Size));
+            Marshal.ThrowExceptionForHR(fn(accessPtr, out byte* src));
+            Buffer.MemoryCopy(src, (void*)bits, size, size);
+        } finally { Marshal.Release(accessPtr); }
+        Commit(bounds);
+    }
+
     public void Present(MonitorBounds bounds,byte[] pixels)
+    {
+        EnsureSurface(bounds);
+        int size=checked(width*height*4);
+        if(pixels.Length!=size) throw new IOException("Drawing frame dimensions changed.");
+        Marshal.Copy(pixels,0,bits,size);
+        Commit(bounds);
+    }
+
+    void EnsureSurface(MonitorBounds bounds)
     {
         if(bounds.Width!=width || bounds.Height!=height) {
             ReleaseBitmap();
@@ -35,9 +63,10 @@ internal sealed class LayeredDrawingSurface : IDisposable
             previous=SelectObject(dc,bitmap);
             if(previous==0 || previous==-1) throw new IOException("Could not bind the annotation surface.");
         }
-        int size=checked(width*height*4);
-        if(pixels.Length!=size) throw new IOException("Drawing frame dimensions changed.");
-        Marshal.Copy(pixels,0,bits,size);
+    }
+
+    void Commit(MonitorBounds bounds)
+    {
         var origin=new Point{X=bounds.Left,Y=bounds.Top};
         var extent=new Point{X=width,Y=height};
         var source=new Point();

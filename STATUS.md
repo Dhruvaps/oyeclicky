@@ -1,5 +1,14 @@
 # OyeClicky status
 
+## Post-v1.2.0-rc.1 development checkpoint
+
+Building on `v1.2.0-rc.1` (`1217ddd`), main now adds:
+- **Advanced visual intelligence**: `callout`, `badge`, `plot` (safe mathematical expression evaluator), `physics` (real-time `projectile`, `pendulum`, `spring`, `orbit`, `collision` simulations), `mesh` (`.obj` and embedded `.gltf` 3D model import), multi-point `curved` paths, `flow`/`bounce` animations, per-phrase speech cue synchronization (`AdvanceSpeech`), and expanded local voice/toolbar controls (`zoom in/out`, `wireframe/solid`, `orthographic/perspective`, `next/previous step`).
+- **Performance optimizations**: Cached D3D11/WinRT `IDirect3DDevice` across `Capture.Snapshot` calls and zero-copy `IBufferByteAccess` transfer in `LayeredDrawingSurface`.
+- **Configurable AI providers**: `ProviderRouter` and `ProviderSettings` preserving official `CodexClient` while adding optional local `Ollama` (with model discovery), local `FreeLLMAPI` (free-tier proxy), and authorized `OpenAI-compatible` endpoints (DPAPI-encrypted key storage), role-based routing (`Conversation`, `Visual`, `Automation`), capability-aware automatic fallback, and per-provider usage tracking.
+- **Everyday companion UX**: Compact floating voice-first mode (`420×300`) and live privacy/mode indicator badge.
+- **Local Windows validation**: `setup-windows.ps1` built with 0 warnings and 0 errors, passed 70/70 regression checks, `Checks --protocol` with `codex-cli 0.178.0`, and `runner-probe.ps1` on native `3440×1440` Windows (`DXGI 62 ms`, `WGC 268 ms`, `34.3` overlay updates/s, `16.8` drawing surface updates/s, `0.04%` idle CPU).
+
 ## v1.2.0-rc.1 release candidate
 
 The consolidated unsigned Windows x64 release candidate is published from `1217ddd` (`1217dddc5422ff55892de4bcae4f7c5f7c016308`). The release ZIP is 312,145,431 bytes with SHA-256 `8de7522a15abad5b29bb675a97ea4bf0ace8bed7aeb606a456fcf0e43f354be9`. [Release](https://github.com/Dhruvaps/oyeclicky/releases/tag/v1.2.0-rc.1) · [Download](https://github.com/Dhruvaps/oyeclicky/releases/download/v1.2.0-rc.1/OyeClicky-win-x64.zip) · [Publish run](https://github.com/Dhruvaps/oyeclicky/actions/runs/49958022508)

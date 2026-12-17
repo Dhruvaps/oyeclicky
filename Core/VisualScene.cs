@@ -7,7 +7,8 @@ namespace OyeClicky;
 public readonly record struct ScenePoint(double X,double Y);
 public sealed record SceneObject(string Id,string Kind,ScenePoint[] Points,string Color="#40E9FF",double Width=4,
     double Opacity=1,string? Label=null,string Style="solid",string Motion="none",double Delay=0,
-    bool DoubleHead=false,bool Fill=false,double Angle=0,string Axis="y",bool Orthographic=false);
+    bool DoubleHead=false,bool Fill=false,double Angle=0,string Axis="y",bool Orthographic=false,
+    int Cue=0,string? Anchor=null,string? MeshData=null,string? Physics=null,string? Formula=null);
 public sealed record SceneEdge(string From,string To);
 public sealed record SceneNode(string Id,string Label);
 public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,SceneEdge[]? Edges=null)
@@ -18,8 +19,8 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
     };
     static readonly Regex IdPattern=new(@"\A[A-Za-z0-9_-]{1,32}\z",RegexOptions.CultureInvariant);
     static readonly Regex ColorPattern=new(@"\A#[0-9a-fA-F]{6}\z",RegexOptions.CultureInvariant);
-    static readonly string[] Models=["cube","pyramid","sphere","cylinder","cone","axes"];
-    public const int MaxJson=24000;
+    static readonly string[] Models=["cube","pyramid","sphere","cylinder","cone","axes","mesh"];
+    public const int MaxJson=64000;
     public const int MaxObjects=72;
     public static VisualScene Empty {get;}=new([]);
     public static bool IsModel(string kind)=>Models.Contains(kind);
@@ -50,8 +51,12 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
                 !(o.Width>=1 && o.Width<=40 && o.Opacity>0 && o.Opacity<=1 &&
                   o.Delay>=0 && o.Delay<=60 && Math.Abs(o.Angle)<=360) ||
                 o.Style is not ("solid" or "dashed" or "dotted" or "curved") ||
-                o.Motion is not ("none" or "draw" or "pulse" or "spin") ||
+                o.Motion is not ("none" or "draw" or "pulse" or "spin" or "bounce" or "flow") ||
                 o.Axis is not ("x" or "y" or "z" or "xyz") ||
+                o.Cue<0 || o.Cue>64 ||
+                (o.Anchor!=null && o.Anchor.Length>128) ||
+                (o.MeshData!=null && o.MeshData.Length>48000) ||
+                (o.Formula!=null && (o.Formula.Length>128 || SceneImport.EvaluateFormula(o.Formula,0.5) is null && SceneImport.EvaluateFormula(o.Formula,1.0) is null)) ||
                 !ValidGeometry(o) || (o.Kind!="spotlight" && o.Color.Equals("#010203",StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("Invalid drawing object.");
             if(o.Points.Any(p=> !(p.X>=0 && p.X<=1 && p.Y>=0 && p.Y<=1)))
@@ -71,13 +76,16 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
     }
 
     static bool ValidGeometry(SceneObject o)=>o.Kind switch {
-        "text"=>o.Points.Length==1 && !string.IsNullOrWhiteSpace(o.Label),
+        "text" or "badge"=>o.Points.Length==1 && !string.IsNullOrWhiteSpace(o.Label),
+        "callout"=>o.Points.Length is >=2 and <=4 && !string.IsNullOrWhiteSpace(o.Label),
         "arrow" or "line" or "pen"=>o.Points.Length is >=2 and <=128,
         "polygon"=>o.Points.Length is >=3 and <=128,
-        "rect" or "ellipse" or "spotlight"=>o.Points.Length==2 &&
-            Math.Abs(o.Points[0].X-o.Points[1].X)>=.002 && Math.Abs(o.Points[0].Y-o.Points[1].Y)>=.002,
+        "rect" or "ellipse" or "spotlight" or "plot" or "physics"=>o.Points.Length==2 &&
+            Math.Abs(o.Points[0].X-o.Points[1].X)>=.002 && Math.Abs(o.Points[0].Y-o.Points[1].Y)>=.002 &&
+            (o.Kind!="plot" || !string.IsNullOrWhiteSpace(o.Formula)),
         _=>IsModel(o.Kind) && o.Points.Length==2 &&
-            Math.Abs(o.Points[0].X-o.Points[1].X)>=.02 && Math.Abs(o.Points[0].Y-o.Points[1].Y)>=.02
+            Math.Abs(o.Points[0].X-o.Points[1].X)>=.02 && Math.Abs(o.Points[0].Y-o.Points[1].Y)>=.02 &&
+            (o.Kind!="mesh" || !string.IsNullOrWhiteSpace(o.MeshData))
     };
 
     static IEnumerable<SceneObject> Layout(SceneNode[] nodes,SceneEdge[] edges)
@@ -119,7 +127,7 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
     }
 
     public static bool LooksVisual(string request)=>Regex.IsMatch(request,
-        @"\b(draw|annotate|circle|highlight|spotlight|flowchart|diagram|visualize|walkthrough|3d|arrow)\b",
+        @"\b(draw|annotate|circle|highlight|spotlight|flowchart|diagram|visualize|walkthrough|3d|arrow|plot|graph|physics|pendulum|projectile|orbit|callout)\b",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
 
     public static string? LocalCommand(string request)
@@ -129,11 +137,26 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
         if(text is "redo drawing" or "redo annotation") return "redo";
         if(text is "clear the screen" or "clear drawing" or "clear annotations") return "clear";
         if(text=="remove all arrows") return "remove arrows";
+        if(text is "remove spotlights" or "remove spotlight") return "remove spotlights";
+        if(text is "remove text" or "remove labels") return "remove text";
         if(text is "pause drawing" or "pause animation") return "pause";
         if(text is "resume drawing" or "resume animation") return "resume";
         if(text is "replay drawing" or "replay animation") return "replay";
-        foreach(var kind in Models)
+        if(text is "zoom in" or "make it larger" or "make the drawing larger") return "zoom in";
+        if(text is "zoom out" or "make it smaller" or "make the drawing smaller") return "zoom out";
+        if(text is "show wireframe" or "wireframe mode") return "wireframe";
+        if(text is "show solid" or "solid mode") return "solid";
+        if(text is "orthographic view" or "switch to orthographic") return "orthographic";
+        if(text is "perspective view" or "switch to perspective") return "perspective";
+        if(text is "next step" or "advance walkthrough") return "next step";
+        if(text is "previous step" or "back step") return "previous step";
+        foreach(var kind in Models.Where(k=>k!="mesh"))
             if(text==$"draw a rotating 3d {kind}" || text==$"draw a rotating {kind}") return "spin "+kind;
+        if(text is "demonstrate projectile motion" or "show projectile motion" or "draw projectile physics") return "physics projectile";
+        if(text is "demonstrate a pendulum" or "show pendulum" or "draw pendulum physics") return "physics pendulum";
+        if(text is "demonstrate a spring" or "show spring physics") return "physics spring";
+        if(text is "demonstrate an orbit" or "show orbit physics") return "physics orbit";
+        if(text is "demonstrate elastic collision" or "show collision physics") return "physics collision";
         if(Regex.IsMatch(text,@"^rotate the model [0-9]{1,3} degrees(?: (?:around|on) [xyz])?$")) return text;
         if(text.Contains("arrow",StringComparison.Ordinal) && Regex.IsMatch(text,@"^make (?:the|this|that) arrow (?:thicker|thinner|blue|red|green|yellow|purple|white)\b"))
             return text;
@@ -144,11 +167,13 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
     public const string ModelProtocol="""
         Draw with action draw and value as compact JSON {"objects":[{"id":"a","kind":"arrow","points":[{"x":0.3,"y":0.2},{"x":0.5,"y":0.4}]}]}.
         Use normalized coordinates relative to the supplied image, or the visible monitor if no image is needed. Types: arrow, line, pen, polygon,
-        rect, ellipse, spotlight, text, cube, sphere, cylinder, cone, pyramid, axes. Text uses one point and label. Rect/ellipse/model/spotlight
-        use opposite corners. Optional color "#RRGGBB", width 1–40, opacity 0–1, style solid/dashed/dotted/curved (curved uses three points),
-        motion none/draw/pulse/spin, delay 0–60 seconds, doubleHead, fill, axis x/y/z/xyz, orthographic and angle. To automatically lay out a graph
-        use {"objects":[],"nodes":[{"id":"n","label":"Start"}],"edges":[{"from":"n","to":"other"}]}. Keep labels short. Draw is one retained scene.
-        If explanation follows, propose the drawing before the spoken answer and use delays relative to playback. For a specific visible UI target use its current control ID.
+        rect, ellipse, spotlight, text, badge, callout, plot, physics, cube, sphere, cylinder, cone, pyramid, axes. Text/badge use one point and label.
+        Callout uses two points (target, badge) and label. Plot uses two corners and formula (e.g. "sin(x*3)*0.4"). Physics uses two corners and
+        physics preset ("projectile","pendulum","spring","orbit","collision"). Rect/ellipse/model/spotlight use opposite corners. Optional color "#RRGGBB",
+        width 1–40, opacity 0–1, style solid/dashed/dotted/curved (curved supports 3+ points), motion none/draw/pulse/spin/bounce/flow,
+        delay 0–60 seconds, cue 0–64 (speech phrase index to reveal on), doubleHead, fill, axis x/y/z/xyz, orthographic and angle.
+        To automatically lay out a graph use {"objects":[],"nodes":[{"id":"n","label":"Start"}],"edges":[{"from":"n","to":"other"}]}. Keep labels short. Draw is one retained scene.
+        If explanation follows, propose the drawing before the spoken answer and use cue or delays relative to playback. For a specific visible UI target use its current control ID.
         For walkthroughs, guide one control at a time. Wait for the expected changed title or a newly visible control before advancing.
         """;
 }

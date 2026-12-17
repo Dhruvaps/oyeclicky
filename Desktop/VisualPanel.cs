@@ -26,7 +26,7 @@ sealed partial class Assistant
     void SetupVisualControls(StackPanel stack)
     {
         drawingMode=new(){Header="Draw with mouse"};
-        var tools=new ComboBox{ItemsSource=new[]{"pen","arrow","rect","ellipse","highlight","text","spotlight","eraser"},SelectedIndex=0};
+        var tools=new ComboBox{ItemsSource=new[]{"pen","arrow","curved-arrow","line","rect","ellipse","highlight","callout","badge","text","spotlight","eraser"},SelectedIndex=0};
         var colors=new ComboBox{ItemsSource=new[]{"Cyan","Blue","Lime","Gold","Rose","White"},SelectedIndex=0};
         string[] palette=["#40E9FF","#349BFF","#49F093","#FFF068","#FF6687","#F5F8FF"];
         var thickness=new Slider{Width=100,Minimum=1,Maximum=20,Value=4};
@@ -83,12 +83,42 @@ sealed partial class Assistant
                 status.Text="Drawing opened";
             } catch(Exception ex) { status.Text=ex.Message; }
         };
+        var import3d=new Button{Content="Import 3D"};
+        import3d.Click+=async (_,_)=>{
+            try {
+                var picker=new FileOpenPicker();
+                picker.FileTypeFilter.Add(".obj");
+                picker.FileTypeFilter.Add(".gltf");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker,WinRT.Interop.WindowNative.GetWindowHandle(panel!));
+                var file=await picker.PickSingleFileAsync();
+                if(file==null || closed) return;
+                using var stream=await file.OpenReadAsync();
+                if(stream.Size>48000) throw new InvalidDataException("3D model file exceeds 48 KB limit.");
+                using var reader=new StreamReader(stream.AsStreamForRead());
+                string meshData=await reader.ReadToEndAsync();
+                if(closed) return;
+                var model=new SceneObject("imported_mesh","mesh",[new(.30,.22),new(.70,.78)],
+                    Width:2,Motion:"spin",Axis:"y",Fill:true,Label:file.DisplayName,MeshData:meshData);
+                visuals.Replace(new([model]),VisualArea(lastExternal));
+                status.Text="3D model imported";
+            } catch(Exception ex) { status.Text=ex.Message; }
+        };
+        var physicsPresets=new ComboBox{ItemsSource=new[]{"projectile","pendulum","spring","orbit","collision"},SelectedIndex=0};
+        var runPhysics=new Button{Content="Physics"};
+        runPhysics.Click+=(_,_)=>{
+            try {
+                string preset=physicsPresets.SelectedItem?.ToString()??"projectile";
+                visuals.Edit("physics "+preset,VisualArea(lastExternal));
+                status.Text="Running "+preset+" demo";
+            } catch(Exception ex) { status.Text=ex.Message; }
+        };
         stack.Children.Add(new Expander{Header="Drawing",Content=new StackPanel{Spacing=6,Children={
             drawingMode,new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={tools,colors,thickness}},
             label,new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={
-                Edit("Undo","undo"),Edit("Redo","redo"),Edit("Clear","clear"),export,load}},
+                Edit("Undo","undo"),Edit("Redo","redo"),Edit("Clear","clear"),export,load,import3d}},
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={
-                Edit("Pause","pause"),Edit("Resume","resume"),Edit("Replay","replay")}},status
+                Edit("Pause","pause"),Edit("Resume","resume"),Edit("Replay","replay"),Edit("Prev","previous step"),Edit("Next","next step")}},
+            new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={physicsPresets,runPhysics}},status
         }}});
     }
 

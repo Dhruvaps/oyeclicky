@@ -4,8 +4,12 @@ namespace OyeClicky;
 
 public sealed record SceneMesh(Vector3[] Vertices,(int A,int B)[] Edges,int[][] Faces)
 {
-    public static SceneMesh Create(string kind)
+    public static SceneMesh Create(string kind, string? meshData = null)
     {
+        if(kind=="mesh") {
+            if(string.IsNullOrWhiteSpace(meshData)) throw new InvalidDataException("Missing 3D mesh data.");
+            return meshData.TrimStart().StartsWith('{') ? SceneImport.FromGltf(meshData) : SceneImport.FromObj(meshData);
+        }
         if(kind=="axes") return new([Vector3.Zero,Vector3.UnitX,Vector3.UnitY,Vector3.UnitZ],
             [(0,1),(0,2),(0,3)],[]);
         if(kind=="cube") return FromFaces(

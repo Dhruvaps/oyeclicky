@@ -43,6 +43,11 @@ The alternating WGC and DXGI probe previewed 97 frames over 181.1 seconds. Worki
 The paced, generated English speech fixture on Linux recognized all ten reference words again. The longer phrase's first partial arrived 1,460 ms from feed start. The one-word Stop produced its final at 1,386 ms. The fixture supplies no Indian English accent accuracy, physical microphone latency, or cloud response timing.
 
 
+## Post-v1.2.0-rc.1 local Windows 3440×1440 checkpoint
+
+- `Checks --performance`: 70 regression checks passed; spoken arithmetic `0.092 ms` cold, `0.009 ms` median, `0.012 ms` p95; accessibility context `17,727 → 4,347` bytes (`40/160` controls).
+- `runner-probe.ps1` on native `3440×1440` Windows: `DXGI 3440×1440` acquisition `62 ms`, `WGC 3440×1440` acquisition `268 ms`, screen context crop `3440×1440` to `500×620` verified, `34.3` overlay updates/s (`exclusion set True`), visual scene dispatch `41.8 ms`, `16.8` drawing surface updates/s (`3.56%` CPU, `297.4 MiB`, click-through, export, undo/redo, stop, and desktop pixels verified), and `0.04%` idle CPU (`5.01 s`, `297.6 MiB` working set). Clipboard probe skipped locally because the live desktop clipboard was busy.
+
 ## v1.2.0-rc.1
 
 Published from `1217ddd` ([Release](https://github.com/Dhruvaps/oyeclicky/releases/tag/v1.2.0-rc.1) · [Windows build `49877418406`](https://github.com/Dhruvaps/oyeclicky/actions/runs/49877418406) · [Browser & desktop CI `49877416306`](https://github.com/Dhruvaps/oyeclicky/actions/runs/49877416306) · [Update check `49966263085`](https://github.com/Dhruvaps/oyeclicky/actions/runs/49966263085)). The user reported 17 of 18 prior-candidate laptop acceptance passes. Calculator was slow and requested an extra scope approval. The user also flagged typing throughput. The reported Codex example used 23,332 input tokens with 22,184 cached, and 30 output tokens.

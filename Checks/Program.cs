@@ -256,6 +256,53 @@ var tests = new (string Name, Func<bool> Run)[] {
             gltf.RootElement.GetProperty("asset").GetProperty("version").GetString()=="2.0" &&
             VisualScene.LocalCommand("Draw a rotating 3D cube.")=="spin cube";
     }),
+    ("3D OBJ and glTF import normalizes meshes",()=> {
+        string obj="v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n";
+        var fromObj=SceneImport.FromObj(obj);
+        var cube=new VisualScene([new("box","cube",[new(.2,.2),new(.8,.8)])]);
+        var fromGltf=SceneImport.FromGltf(SceneExport.Gltf(cube));
+        return fromObj.Vertices.Length==3 && fromObj.Faces.Length==1 &&
+            fromGltf.Vertices.Length==8 && fromGltf.Edges.Length==12;
+    }),
+    ("math plot formula evaluator and physics scenes",()=> {
+        double? sinVal=SceneImport.EvaluateFormula("sin(pi/2)+x^2",2);
+        var proj=PhysicsScene.Evaluate("projectile",0.5);
+        var pend=PhysicsScene.Evaluate("pendulum",0.5);
+        var orb=PhysicsScene.Evaluate("orbit",0.5);
+        return sinVal is > 4.99 and < 5.01 &&
+            SceneImport.EvaluateFormula("unknown(1)",1) is null &&
+            proj.Bodies.Length==1 && proj.Trail.Length>10 &&
+            pend.Links.Length==1 && orb.Bodies.Length==2;
+    }),
+    ("advanced visual scene kinds, cues and local commands",()=> {
+        var scene=VisualScene.Parse("""
+        {"objects":[
+          {"id":"b1","kind":"badge","points":[{"x":0.2,"y":0.2}],"label":"1","cue":1},
+          {"id":"c1","kind":"callout","points":[{"x":0.3,"y":0.3},{"x":0.5,"y":0.2}],"label":"Click here","motion":"bounce"},
+          {"id":"p1","kind":"plot","points":[{"x":0.1,"y":0.5},{"x":0.4,"y":0.9}],"formula":"sin(x)","motion":"draw"},
+          {"id":"ph1","kind":"physics","points":[{"x":0.5,"y":0.5},{"x":0.9,"y":0.9}],"physics":"spring","motion":"spin"}
+        ]}
+        """);
+        return scene.Objects.Length==4 && scene.Objects[0].Cue==1 &&
+            VisualScene.LocalCommand("Zoom in.")=="zoom in" &&
+            VisualScene.LocalCommand("Show wireframe")=="wireframe" &&
+            VisualScene.LocalCommand("Demonstrate a pendulum")=="physics pendulum" &&
+            VisualScene.LocalCommand("Next step")=="next step";
+    }),
+    ("provider routing, vision capability filtering and usage tracking",()=> {
+        var router=new ProviderRouter();
+        int idx=router.Profiles.FindIndex(p=>p.Id=="ollama");
+        router.Profiles[idx]=router.Profiles[idx] with { Enabled=true, SupportsVision=false };
+        int freeIdx=router.Profiles.FindIndex(p=>p.Id=="freellmapi");
+        router.Profiles[freeIdx]=router.Profiles[freeIdx] with { Enabled=true, SupportsVision=true };
+        router.Routing=new(ConversationProviderId:"ollama",VisualProviderId:"ollama",AllowFallback:true);
+        var conv=router.ResolveCandidates(TaskRole.Conversation,requiresVision:false,codexSignedIn:false);
+        var vis=router.ResolveCandidates(TaskRole.Visual,requiresVision:true,codexSignedIn:false);
+        router.RecordUsage(new("ollama","Ollama (Local)",UsageTier.Local,120,0,35));
+        string summary=router.FormatUsageSummary();
+        return conv[0].Profile.Id=="ollama" && vis[0].Profile.Id=="freellmapi" &&
+            summary.Contains("[Local]") && summary.Contains("120");
+    }),
     ("NaN", () => Rejects<ArgumentOutOfRangeException>(() => screen.Target(double.NaN,0))),
     ("outside", () => Rejects<ArgumentOutOfRangeException>(() => screen.Target(0,1.01))),
     ("empty", () => Rejects<InvalidOperationException>(() => default(MonitorBounds).Target(0,0))),

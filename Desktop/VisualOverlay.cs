@@ -27,7 +27,6 @@ internal sealed class VisualOverlay : IDisposable
     Canvas? inputCanvas;
     LayeredDrawingSurface? surface;
     RenderTargetBitmap? renderTarget;
-    byte[]? buffer;
     bool presenting,needsPresent;
     int generation;
     public string? PresentError {get;private set;}
@@ -36,6 +35,8 @@ internal sealed class VisualOverlay : IDisposable
     Microsoft.UI.Dispatching.DispatcherQueueTimer? animation;
     bool paused, interactive, speechPending;
     double pausedAt;
+    int speechCue;
+    readonly Dictionary<int,double> cueTimes=[];
     uint serial;
     VisualScene scene=VisualScene.Empty;
     SceneObject? guide;
@@ -82,7 +83,9 @@ internal sealed class VisualOverlay : IDisposable
         if(replacement.Objects.Length>0) EnsureWindow();
         Remember();
         scene=replacement;
-        speechPending=atSpeech && replacement.Objects.Any(o=>o.Delay>0);
+        speechCue=0;
+        cueTimes.Clear();
+        speechPending=atSpeech && replacement.Objects.Any(o=>o.Delay>0 || o.Cue>0);
         ResetTime();
         Place(area);
     }
@@ -194,9 +197,9 @@ internal sealed class VisualOverlay : IDisposable
             return;
         }
         if(scene.Objects.Length>=VisualScene.MaxObjects) return;
-        if(Tool=="text") {
+        if(Tool is "text" or "badge") {
             if(!string.IsNullOrWhiteSpace(Text))
-                Add(new(NextId(),"text",[p],ColorHex,Thickness,Label:Text));
+                Add(new(NextId(),Tool,[p],ColorHex,Thickness,Label:Text));
             return;
         }
         stroke=[p];
@@ -234,10 +237,16 @@ internal sealed class VisualOverlay : IDisposable
         var points=stroke.ToArray();
         CancelStroke();
         inputCanvas?.ReleasePointerCapture(args.Pointer);
-        string kind=Tool=="highlight"?"rect":Tool;
+        string kind=Tool switch {"highlight"=>"rect","curved-arrow"=>"arrow",_=>Tool};
+        string style=Tool=="curved-arrow"?"curved":"solid";
+        if(Tool=="curved-arrow" && points.Length>=2) {
+            var mid=new ScenePoint((points[0].X+points[^1].X)/2,(points[0].Y+points[^1].Y)/2 - 0.08);
+            points=[points[0],new(Math.Clamp(mid.X,0,1),Math.Clamp(mid.Y,0,1)),points[^1]];
+        }
         if(points.Length<2 || (kind is "rect" or "ellipse" or "spotlight") &&
             (Math.Abs(points[0].X-points[1].X)<.002 || Math.Abs(points[0].Y-points[1].Y)<.002)) return;
-        Add(new(NextId(),kind,points,ColorHex,Thickness,Tool=="highlight"?.38:1,Fill:Tool=="highlight"));
+        Add(new(NextId(),kind,points,ColorHex,Thickness,Tool=="highlight"?.38:1,
+            Label:Tool=="callout"?(string.IsNullOrWhiteSpace(Text)?"Note":Text):null,Style:style,Fill:Tool=="highlight"));
     }
 
     ScenePoint GetPoint(PointerRoutedEventArgs args)
@@ -304,9 +313,49 @@ internal sealed class VisualOverlay : IDisposable
                 Width:2,Motion:"spin",Axis:"xyz",Fill:command!="spin axes")]),area);
             return true;
         }
+        if(command.StartsWith("physics ",StringComparison.Ordinal)) {
+            string preset=command[8..];
+            Replace(new([new("physics","physics",[new(.18,.18),new(.82,.82)],
+                Width:3,Motion:"spin",Physics:preset,Label:char.ToUpperInvariant(preset[0])+preset[1..])]),area);
+            return true;
+        }
         if(command=="remove arrows") {
             ClearGuide();
             Replace(new(scene.Objects.Where(o=>o.Kind!="arrow").ToArray()),bounds);
+            return true;
+        }
+        if(command=="remove spotlights") {
+            Replace(new(scene.Objects.Where(o=>o.Kind!="spotlight").ToArray()),bounds);
+            return true;
+        }
+        if(command=="remove text") {
+            Replace(new(scene.Objects.Where(o=>o.Kind!="text").Select(o=>o with {Label=null}).ToArray()),bounds);
+            return true;
+        }
+        if(command is "zoom in" or "zoom out" && scene.Objects.Length>0) {
+            double factor=command=="zoom in"?1.18:0.84;
+            Replace(new(scene.Objects.Select(o=>o with {
+                Points=o.Points.Select(p=>new ScenePoint(Math.Clamp(0.5+(p.X-0.5)*factor,0,1),Math.Clamp(0.5+(p.Y-0.5)*factor,0,1))).ToArray()
+            }).ToArray()),bounds);
+            return true;
+        }
+        if(command is "wireframe" or "solid" or "orthographic" or "perspective") {
+            var model=scene.Objects.LastOrDefault(o=>VisualScene.IsModel(o.Kind));
+            if(model==null) return false;
+            Change(model,command switch {
+                "wireframe"=>model with {Fill=false},
+                "solid"=>model with {Fill=true},
+                "orthographic"=>model with {Orthographic=true},
+                _=>model with {Orthographic=false}
+            });
+            return true;
+        }
+        if(command is "next step" or "previous step") {
+            int maxCue=scene.Objects.Length==0?0:scene.Objects.Max(o=>o.Cue);
+            if(maxCue==0) return false;
+            speechCue=command=="next step"?Math.Min(maxCue,speechCue+1):Math.Max(0,speechCue-1);
+            cueTimes[speechCue]=Elapsed;
+            Frame();
             return true;
         }
         if(command.StartsWith("rotate the model ",StringComparison.Ordinal)) {
@@ -364,6 +413,18 @@ internal sealed class VisualOverlay : IDisposable
         Render();
     }
 
+    /// <summary>
+    /// Advances the active speech-synchronized cue index so objects tagged with <see cref="SceneObject.Cue"/> reveal in sync with spoken phrases.
+    /// </summary>
+    public void AdvanceSpeech(int phraseIndex)
+    {
+        if(speechPending) BeginSpeech();
+        if(phraseIndex<=speechCue) return;
+        speechCue=phraseIndex;
+        cueTimes[phraseIndex]=Elapsed;
+        Frame();
+    }
+
     public void Stop()
     {
         expiry?.Stop();
@@ -384,7 +445,6 @@ internal sealed class VisualOverlay : IDisposable
         generation++;
         needsPresent=false;
         surface?.Hide();
-        buffer=null;
         renderTarget=null;
         CancelStroke();
         rendered.Clear();
@@ -441,7 +501,33 @@ internal sealed class VisualOverlay : IDisposable
         Action<double>? animate=null;
         var brush=Brush(o.Color);
         if(VisualScene.IsModel(o.Kind)) animate=DrawMesh(layer,o,brush);
-        else if(o.Kind is "rect" or "ellipse") {
+        else if(o.Kind=="plot") animate=DrawPlot(layer,o,brush);
+        else if(o.Kind=="physics") animate=DrawPhysics(layer,o,brush);
+        else if(o.Kind=="callout") {
+            var target=PointAt(o.Points[0]);
+            var badgePos=PointAt(o.Points[1]);
+            var mid=o.Points.Length>=3?PointAt(o.Points[2]):new Point((target.X+badgePos.X)/2,badgePos.Y);
+            var fig=new PathFigure{StartPoint=target,IsClosed=false};
+            fig.Segments.Add(new QuadraticBezierSegment{Point1=mid,Point2=badgePos});
+            layer.Children.Add(new ShapePath{Stroke=brush,StrokeThickness=Math.Max(2,o.Width*0.75),
+                StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,
+                Data=new PathGeometry{Figures={fig}}});
+            var dot=new Ellipse{Width=10,Height=10,Fill=brush};
+            Canvas.SetLeft(dot,target.X-5); Canvas.SetTop(dot,target.Y-5);
+            layer.Children.Add(dot);
+            var card=Label(o.Label??"",brush);
+            Canvas.SetLeft(card,Math.Clamp(badgePos.X-40,0,Math.Max(0,canvas.ActualWidth-215)));
+            Canvas.SetTop(card,Math.Clamp(badgePos.Y-16,0,Math.Max(0,canvas.ActualHeight-34)));
+            layer.Children.Add(card);
+        } else if(o.Kind=="badge") {
+            var p=PointAt(o.Points[0]);
+            var pill=new Border{Background=brush,CornerRadius=new(14),Padding=new(10,4,10,4),
+                Child=new TextBlock{Text=o.Label??"1",Foreground=Brush("#0B1422"),FontSize=14,
+                    FontWeight=Microsoft.UI.Text.FontWeights.Bold}};
+            Canvas.SetLeft(pill,Math.Clamp(p.X-16,0,Math.Max(0,canvas.ActualWidth-215)));
+            Canvas.SetTop(pill,Math.Clamp(p.Y-14,0,Math.Max(0,canvas.ActualHeight-34)));
+            layer.Children.Add(pill);
+        } else if(o.Kind is "rect" or "ellipse") {
             var area=Area(o);
             Shape shape=o.Kind=="rect"?new Rectangle{RadiusX=8,RadiusY=8}:new Ellipse();
             shape.Width=area.Width; shape.Height=area.Height;
@@ -449,12 +535,18 @@ internal sealed class VisualOverlay : IDisposable
             if(o.Fill) shape.Fill=new SolidColorBrush(brush.Color){Opacity=.30};
             Canvas.SetLeft(shape,area.X); Canvas.SetTop(shape,area.Y);
             layer.Children.Add(shape);
-        } else if(o.Kind!="text") {
+        } else if(o.Kind is not ("text" or "badge" or "callout")) {
             var points=o.Points.Select(PointAt).ToArray();
             var figure=new PathFigure {StartPoint=points[0],IsClosed=o.Kind=="polygon",IsFilled=o.Fill};
             if(o.Style=="curved" && points.Length==3)
                 figure.Segments.Add(new QuadraticBezierSegment{Point1=points[1],Point2=points[2]});
-            else
+            else if(o.Style=="curved" && points.Length>3) {
+                for(int i=1;i<points.Length-1;i++) {
+                    var mid=new Point((points[i].X+points[i+1].X)/2,(points[i].Y+points[i+1].Y)/2);
+                    figure.Segments.Add(new QuadraticBezierSegment{Point1=points[i],Point2=mid});
+                }
+                figure.Segments.Add(new LineSegment{Point=points[^1]});
+            } else
                 foreach(var point in points.Skip(1)) figure.Segments.Add(new LineSegment{Point=point});
             var path=new ShapePath{Stroke=brush,StrokeThickness=o.Width,StrokeLineJoin=PenLineJoin.Round,
                 StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,
@@ -465,7 +557,10 @@ internal sealed class VisualOverlay : IDisposable
                 layer.Children.Add(Head(points[^2],points[^1],brush,o.Width));
                 if(o.DoubleHead) layer.Children.Add(Head(points[1],points[0],brush,o.Width));
             }
-            if(o.Motion=="draw") {
+            if(o.Motion=="flow") {
+                path.StrokeDashArray=new(){3,2};
+                animate=elapsed=>{ path.StrokeDashOffset=-elapsed*12; };
+            } else if(o.Motion=="draw") {
                 // Reveal the retained vector path over time using its stroke length.
                 double distance=points.Zip(points.Skip(1),(a,b)=>Vector2.Distance(new((float)a.X,(float)a.Y),new((float)b.X,(float)b.Y))).Sum();
                 var original=path.StrokeDashArray;
@@ -505,9 +600,105 @@ internal sealed class VisualOverlay : IDisposable
         return new(){Fill=color,Points={to,Wing(.51),Wing(-.51)}};
     }
 
+    Action<double> DrawPlot(Canvas layer,SceneObject o,SolidColorBrush brush)
+    {
+        var rect=Area(o);
+        var panelBg=new Rectangle{Width=rect.Width,Height=rect.Height,RadiusX=10,RadiusY=10,
+            Fill=new SolidColorBrush(Color.FromArgb(195,12,18,30)),Stroke=Brush("#2D4A6E"),StrokeThickness=1.5};
+        Canvas.SetLeft(panelBg,rect.X); Canvas.SetTop(panelBg,rect.Y);
+        layer.Children.Add(panelBg);
+        double pad=28,pw=Math.Max(20,rect.Width-pad*2),ph=Math.Max(20,rect.Height-pad*2);
+        double ox=rect.X+pad,oy=rect.Y+pad;
+        var gridBrush=Brush("#223854");
+        for(int i=0;i<=4;i++) {
+            double gx=ox+pw*i/4,gy=oy+ph*i/4;
+            layer.Children.Add(new Line{X1=gx,Y1=oy,X2=gx,Y2=oy+ph,Stroke=gridBrush,StrokeThickness=1});
+            layer.Children.Add(new Line{X1=ox,Y1=gy,X2=ox+pw,Y2=gy,Stroke=gridBrush,StrokeThickness=1});
+        }
+        var axisBrush=Brush("#62DCCB");
+        layer.Children.Add(new Line{X1=ox,Y1=oy+ph/2,X2=ox+pw,Y2=oy+ph/2,Stroke=axisBrush,StrokeThickness=1.5});
+        layer.Children.Add(new Line{X1=ox+pw/2,Y1=oy,X2=ox+pw/2,Y2=oy+ph,Stroke=axisBrush,StrokeThickness=1.5});
+        var curve=new Polyline{Stroke=brush,StrokeThickness=Math.Max(2,o.Width),StrokeLineJoin=PenLineJoin.Round};
+        var sampled=new List<Point>();
+        const int steps=96;
+        for(int i=0;i<=steps;i++) {
+            double x=-5.0+10.0*i/steps;
+            double? y=SceneImport.EvaluateFormula(o.Formula??"x",x);
+            if(y is { } v && Math.Abs(v)<=10) {
+                double sx=ox+pw*i/steps;
+                double sy=oy+ph/2 - (v/5.0)*(ph/2);
+                sampled.Add(new(sx,Math.Clamp(sy,oy,oy+ph)));
+            }
+        }
+        foreach(var pt in sampled) curve.Points.Add(pt);
+        layer.Children.Add(curve);
+        if(o.Motion=="draw" && sampled.Count>1) {
+            return elapsed=>{
+                int count=Math.Clamp((int)(sampled.Count*Math.Clamp(elapsed/0.8,0,1)),1,sampled.Count);
+                curve.Points.Clear();
+                for(int i=0;i<count;i++) curve.Points.Add(sampled[i]);
+            };
+        }
+        return _=>{};
+    }
+
+    Action<double> DrawPhysics(Canvas layer,SceneObject o,SolidColorBrush brush)
+    {
+        var rect=Area(o);
+        var bg=new Rectangle{Width=rect.Width,Height=rect.Height,RadiusX=10,RadiusY=10,
+            Fill=new SolidColorBrush(Color.FromArgb(190,12,18,30)),Stroke=Brush("#2D4A6E"),StrokeThickness=1.5};
+        Canvas.SetLeft(bg,rect.X); Canvas.SetTop(bg,rect.Y);
+        layer.Children.Add(bg);
+        var trail=new Polyline{Stroke=Brush("#349BFF"),StrokeThickness=2,Opacity=0.65};
+        layer.Children.Add(trail);
+        var linkLines=new List<Line>();
+        var bodyShapes=new List<(Ellipse Circle,Line Vector,Border Tag)>();
+        string preset=o.Physics??"projectile";
+        return elapsed=>{
+            var snap=PhysicsScene.Evaluate(preset,elapsed);
+            trail.Points.Clear();
+            foreach(var (tx,ty) in snap.Trail) trail.Points.Add(new(rect.X+tx*rect.Width,rect.Y+ty*rect.Height));
+            while(linkLines.Count<snap.Links.Length) {
+                var ln=new Line{StrokeThickness=2.5};
+                linkLines.Add(ln); layer.Children.Add(ln);
+            }
+            for(int i=0;i<linkLines.Count;i++) {
+                if(i<snap.Links.Length) {
+                    var l=snap.Links[i];
+                    linkLines[i].Visibility=Visibility.Visible;
+                    linkLines[i].Stroke=Brush(l.Color);
+                    linkLines[i].X1=rect.X+l.X1*rect.Width; linkLines[i].Y1=rect.Y+l.Y1*rect.Height;
+                    linkLines[i].X2=rect.X+l.X2*rect.Width; linkLines[i].Y2=rect.Y+l.Y2*rect.Height;
+                } else linkLines[i].Visibility=Visibility.Collapsed;
+            }
+            while(bodyShapes.Count<snap.Bodies.Length) {
+                var c=new Ellipse();
+                var v=new Line{Stroke=Brush("#FFF068"),StrokeThickness=2};
+                var t=Label("",brush);
+                layer.Children.Add(c); layer.Children.Add(v); layer.Children.Add(t);
+                bodyShapes.Add((c,v,t));
+            }
+            for(int i=0;i<bodyShapes.Count;i++) {
+                var (c,v,t)=bodyShapes[i];
+                if(i<snap.Bodies.Length) {
+                    var b=snap.Bodies[i];
+                    double r=Math.Max(8,b.Radius*Math.Min(rect.Width,rect.Height));
+                    double cx=rect.X+b.X*rect.Width,cy=rect.Y+b.Y*rect.Height;
+                    c.Visibility=v.Visibility=t.Visibility=Visibility.Visible;
+                    c.Width=c.Height=r*2; c.Fill=Brush(b.Color);
+                    Canvas.SetLeft(c,cx-r); Canvas.SetTop(c,cy-r);
+                    v.X1=cx; v.Y1=cy;
+                    v.X2=cx+b.Vx*rect.Width; v.Y2=cy+b.Vy*rect.Height;
+                    ((TextBlock)t.Child).Text=b.Label;
+                    Canvas.SetLeft(t,cx+r+4); Canvas.SetTop(t,cy-12);
+                } else c.Visibility=v.Visibility=t.Visibility=Visibility.Collapsed;
+            }
+        };
+    }
+
     Action<double> DrawMesh(Canvas layer,SceneObject o,SolidColorBrush brush)
     {
-        var mesh=SceneMesh.Create(o.Kind);
+        var mesh=SceneMesh.Create(o.Kind,o.MeshData);
         var rect=Area(o);
         double size=Math.Min(rect.Width,rect.Height)*.47;
         var vertices=new Vector3[mesh.Vertices.Length];
@@ -569,16 +760,24 @@ internal sealed class VisualOverlay : IDisposable
 
     double Elapsed=>paused?pausedAt:speechPending?0:Math.Max(0,Stopwatch.GetElapsedTime(started).TotalSeconds);
     bool NeedsFrames(double elapsed)=>!paused && !speechPending && rendered.Any(row=>
-        elapsed<row.Object.Delay || row.Object.Motion is "pulse" or "spin" ||
-        row.Object.Motion=="draw" && elapsed<row.Object.Delay+.6);
+        elapsed<row.Object.Delay || row.Object.Kind=="physics" ||
+        row.Object.Motion is "pulse" or "spin" or "bounce" or "flow" ||
+        row.Object.Motion=="draw" && elapsed<row.Object.Delay+.9);
 
     void Frame()
     {
         double elapsed=Elapsed;
         foreach(var (o,element,update) in rendered) {
-            double local=elapsed-o.Delay;
-            element.Opacity=local<0?0:o.Opacity*(o.Motion=="pulse"?.70+.30*Math.Sin(local*6):1);
-            if(local>=0) update?.Invoke(local);
+            if(o.Cue>0 && speechCue<o.Cue) { element.Opacity=0; continue; }
+            double baseTime=o.Cue>0 && cueTimes.TryGetValue(o.Cue,out double ct)?ct+o.Delay:o.Delay;
+            double local=elapsed-baseTime;
+            if(local<0) { element.Opacity=0; continue; }
+            element.Opacity=o.Opacity*(o.Motion=="pulse"?.70+.30*Math.Sin(local*6):1);
+            if(o.Motion=="bounce") {
+                if(element.RenderTransform is not TranslateTransform tt) element.RenderTransform=tt=new();
+                tt.Y=Math.Sin(local*6)*6;
+            }
+            update?.Invoke(local);
         }
         Tick(NeedsFrames(elapsed));
         RequestFrame();
@@ -608,12 +807,9 @@ internal sealed class VisualOverlay : IDisposable
                 var renderer=renderTarget??=new();
                 await renderer.RenderAsync(canvas,area.Width,area.Height);
                 if(ticket!=generation || bounds!=area || window?.AppWindow.IsVisible!=true) continue;
-                using var reader=DataReader.FromBuffer(await renderer.GetPixelsAsync());
+                var pixels=await renderer.GetPixelsAsync();
                 if(ticket!=generation || bounds!=area || window?.AppWindow.IsVisible!=true) continue;
-                int count=checked(area.Width*area.Height*4);
-                if(buffer?.Length!=count) buffer=new byte[count];
-                reader.ReadBytes(buffer);
-                surface.Present(area,buffer);
+                surface.Present(area,pixels);
                 Frames++;
             }
         } catch(Exception ex) {

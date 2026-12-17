@@ -34,6 +34,26 @@ internal static class Capture
         } finally { WindowsDeleteString(name); }
     }
 
+    static readonly object DeviceLock = new();
+    static ID3D11Device? cachedDevice;
+    static IDirect3DDevice? cachedProjected;
+
+    static IDirect3DDevice GetProjectedDevice()
+    {
+        lock (DeviceLock) {
+            if (cachedDevice != null && cachedProjected != null && cachedDevice.DeviceRemovedReason.Success)
+                return cachedProjected;
+            cachedProjected?.Dispose();
+            cachedDevice?.Dispose();
+            cachedDevice = CreateDevice();
+            using var dxgi = cachedDevice.QueryInterface<IDXGIDevice>();
+            ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgi.NativePointer, out var ptr));
+            try { cachedProjected = WinRT.MarshalInterface<IDirect3DDevice>.FromAbi(ptr); }
+            finally { Release(ptr); }
+            return cachedProjected;
+        }
+    }
+
     static ID3D11Device CreateDevice()
     {
         try { return D3D11.D3D11CreateDevice(DriverType.Hardware, DeviceCreationFlags.BgraSupport); }
@@ -47,13 +67,7 @@ internal static class Capture
         token.ThrowIfCancellationRequested();
         try {
             if (!GraphicsCaptureSession.IsSupported()) throw new NotSupportedException();
-            using var device = CreateDevice();
-            using var dxgi = device.QueryInterface<IDXGIDevice>();
-            ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgi.NativePointer, out var ptr));
-            IDirect3DDevice projected;
-            try { projected = WinRT.MarshalInterface<IDirect3DDevice>.FromAbi(ptr); }
-            finally { Release(ptr); }
-            using var lifetime = projected;
+            var projected = GetProjectedDevice();
             var item = Item(monitor);
             using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(projected,
                 DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, item.Size);

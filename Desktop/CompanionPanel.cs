@@ -165,14 +165,39 @@ sealed partial class Assistant
             } catch(IOException) { aiStatus.Text="Could not save theme"; }
         };
         usageText=new TextBlock{Text="No Codex usage reported for this chat yet",TextWrapping=TextWrapping.Wrap};
+        var privacyBadge=new TextBlock{Text="Screen private • Guide",FontSize=12,Opacity=.8};
+        void UpdateBadge() {
+            string vis=share.IsOn?"Screen shared":"Screen private";
+            string m=Mode.ToString();
+            privacyBadge.Text=$"{vis} • {m}";
+        }
+        share.Toggled+=(_,_)=>UpdateBadge();
+        mode.SelectionChanged+=(_,_)=>UpdateBadge();
+        var compact=new ToggleSwitch{Header="Compact floating voice mode"};
+        var usageExpander=new Expander{Header="Codex & provider usage",Content=usageText};
+        var settingsExpander=new Expander{Header="AI settings and permissions"};
         var settings=new StackPanel {Spacing=6,Children={
             new TextBlock{Text="Codex stores threads locally. Shared images include the entire target monitor. Account limits apply.",TextWrapping=TextWrapping.Wrap},
-            share,mode,speak,voiceAsk,HandsFreeControl(),floating,theme,DiagnosticsControls(),UpdateControls()}};
+            share,mode,speak,voiceAsk,HandsFreeControl(),floating,theme,ProviderControls(),DiagnosticsControls(),UpdateControls()}};
+        settingsExpander.Content=settings;
+        compact.Toggled+=(_,_)=>{
+            if(compact.IsOn) {
+                advanced.IsExpanded=false;
+                settingsExpander.IsExpanded=false;
+                usageExpander.IsExpanded=false;
+                panel?.AppWindow.Resize(new(420,300));
+                if(panel?.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.IsAlwaysOnTop=true;
+            } else {
+                panel?.AppWindow.Resize(new(500,620));
+                if(panel?.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.IsAlwaysOnTop=floating.IsChecked==true;
+            }
+        };
         int at=stack.Children.IndexOf(readback)+1;
         foreach(var control in new UIElement[]{
+            privacyBadge,compact,
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={ask,fresh}},
             aiStatus,new Expander{Header="Conversation",Content=response,IsExpanded=true},sign,
-            new Expander{Header="Codex token usage",Content=usageText},new Expander{Header="AI settings and permissions",Content=settings}}) stack.Children.Insert(at++,control);
+            usageExpander,settingsExpander}) stack.Children.Insert(at++,control);
         fresh.Click+=(_,_)=>{
             CancelAgent();
             try {
@@ -235,6 +260,7 @@ sealed partial class Assistant
                 string id=File.ReadAllText(SessionFile).Trim();
                 if(Guid.TryParse(id,out _)) session=id;
             }
+            codexSignedIn=connected;
             sign.Content=connected?"Sign out of Codex":"Sign in with ChatGPT";
             aiStatus.Text=connected?(session==null?"Connected • new chat":"Connected • continuing saved chat"):"Sign in to use AI";
         } catch(Exception ex) {
@@ -401,11 +427,13 @@ sealed partial class Assistant
         if(!await phrases.WaitToReadAsync(token)) return;
         await audioLock.WaitAsync(token);
         try {
-            bool started=false;
+            int phraseIndex=0;
             await PlayPhrases(phrases.ReadAllAsync(token),token,status=>{
-                if(started || !status.StartsWith("Speaking",StringComparison.Ordinal)) return;
-                started=true;
-                panel!.DispatcherQueue.TryEnqueue(()=>{ if(!token.IsCancellationRequested) visuals.BeginSpeech(); });
+                if(!status.StartsWith("Speaking",StringComparison.Ordinal)) return;
+                int cue=phraseIndex++;
+                panel!.DispatcherQueue.TryEnqueue(()=>{
+                    if(!token.IsCancellationRequested) visuals.AdvanceSpeech(cue);
+                });
             });
         }
         finally { audioLock.Release(); }
@@ -492,19 +520,32 @@ sealed partial class Assistant
                 .WaitAsync(TimeSpan.FromSeconds(8),token);
             authorization.Dispose();
             authorization=new TaskAuthorization(Mode,request,initial,token);
-            aiStatus.Text="Connecting…";
-            await using var client=new CodexClient(cli,home,token);
-            if(!await client.Connect()) {
-                sign.Content="Sign in with ChatGPT";
-                throw new InvalidOperationException("Sign in with ChatGPT to submit this request.");
+            bool inspect=share.IsOn && (Proposal.NeedsScreen(request) || rememberedPoint!=null) && target!=0;
+            bool captureImage=inspect && Proposal.PrefersImage(request);
+            var role=visualRequest || captureImage?TaskRole.Visual:Mode!=DesktopMode.Guide || inspect?TaskRole.Automation:TaskRole.Conversation;
+            var candidates=providers.ResolveCandidates(role,captureImage,codexSignedIn || true);
+            if(candidates.Count==0) throw new InvalidOperationException("No enabled AI provider is configured for this request.");
+            CodexClient? client=null;
+            await using var clientCleanup=new AsyncDisposableList();
+            async Task<CodexClient> EnsureCodex() {
+                if(client!=null) return client;
+                aiStatus.Text="Connecting to Codex…";
+                var created=new CodexClient(cli,home,token);
+                clientCleanup.Add(created);
+                if(!await created.Connect()) {
+                    codexSignedIn=false;
+                    sign.Content="Sign in with ChatGPT";
+                    throw new InvalidOperationException("Sign in with ChatGPT to submit this request.");
+                }
+                codexSignedIn=true;
+                sign.Content="Sign out of Codex";
+                client=created;
+                return created;
             }
-            sign.Content="Sign out of Codex";
             var conversation = new ConversationRecovery(session);
             var view=(WindowView?)null;
             var blank=(WindowView?)null;
             string observation="No action yet";
-            bool inspect=share.IsOn && (Proposal.NeedsScreen(request) || rememberedPoint!=null) && target!=0;
-            bool captureImage=inspect && Proposal.PrefersImage(request);
             bool includeWindows=share.IsOn && target==0;
             bool firstReply=true;
             ControlRef? previousPoint=rememberedPoint?.Control;
@@ -563,11 +604,9 @@ sealed partial class Assistant
                     sameControls=reuse && reuseControls,
                     sameWindows=reuse && reuseWindows
                 },RequestJson);
-                aiStatus.Text=$"Codex • step {step}"+(screen!=null?" • screen shared":"");
                 var proposedImage=image ?? screen?.Url;
                 var proposedThread=conversation.Thread;
-                var proposal=await conversation.Run(client.Thread, thread=>client.Ask(thread,Prompt(thread==proposedThread),
-                    thread==proposedThread || proposedThread==null ? image : proposedImage,phrase=>{
+                void EmitPhrase(string phrase) {
                     token.ThrowIfCancellationRequested();
                     conversation.MarkAnswerStarted();
                     if(firstReply) {
@@ -576,13 +615,38 @@ sealed partial class Assistant
                     }
                     response.Text+=phrase;
                     if(aloud && !queue.Writer.TryWrite(phrase)) throw new IOException("Speech queue full");
-                },usage=>ShowUsage(thread,usage)),id=>{
-                    if (id==null) {
-                        aiStatus.Text="Saved chat expired • restoring a usable session";
-                        LogEvent(JournalEvent.ThreadRecovered);
+                }
+                Proposal? proposal=null;
+                Exception? lastProviderError=null;
+                var activeCandidates=providers.ResolveCandidates(role,proposedImage!=null,codexSignedIn || true);
+                foreach(var (profile,selectedModel) in activeCandidates) {
+                    token.ThrowIfCancellationRequested();
+                    aiStatus.Text=$"{profile.Name} • step {step}"+(screen!=null?" • screen shared":"");
+                    try {
+                        if(profile.Kind==ProviderKind.Codex) {
+                            var codex=await EnsureCodex();
+                            proposal=await conversation.Run(codex.Thread, thread=>codex.Ask(thread,Prompt(thread==proposedThread),
+                                thread==proposedThread || proposedThread==null ? image : proposedImage,EmitPhrase,
+                                usage=>ShowUsage(thread,usage)),id=>{
+                                if (id==null) {
+                                    aiStatus.Text="Saved chat expired • restoring a usable session";
+                                    LogEvent(JournalEvent.ThreadRecovered);
+                                }
+                                SaveThread(id);
+                            },token);
+                        } else {
+                            var (httpProposal,turnUsage)=await ProviderRouter.AskHttpProvider(
+                                profile,selectedModel,Prompt(false),proposedImage,EmitPhrase,token);
+                            proposal=httpProposal;
+                            providers.RecordUsage(turnUsage);
+                            usageText.Text=providers.FormatUsageSummary();
+                        }
+                        break;
+                    } catch(Exception ex) when(!token.IsCancellationRequested && activeCandidates.Count>1) {
+                        lastProviderError=ex;
                     }
-                    SaveThread(id);
-                },token);
+                }
+                if(proposal==null) throw lastProviderError ?? new InvalidOperationException("No AI provider succeeded.");
                 token.ThrowIfCancellationRequested();
                 if(controlContext!=null) sentControls=controlContext;
                 if(windowContext!=null) sentWindows=windowContext;
@@ -821,5 +885,14 @@ sealed partial class Assistant
             if(agent==source) agent=null;
             if(!closed) ask.IsEnabled=true;
         }
+    }
+}
+
+sealed class AsyncDisposableList : IAsyncDisposable
+{
+    readonly List<IAsyncDisposable> items=[];
+    public void Add(IAsyncDisposable item)=>items.Add(item);
+    public async ValueTask DisposeAsync() {
+        foreach(var item in items) await item.DisposeAsync();
     }
 }
