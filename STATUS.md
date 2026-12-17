@@ -1,5 +1,14 @@
 # OyeClicky status
 
+## v1.2.0-rc.1 release candidate
+
+The consolidated unsigned Windows x64 release candidate is published from `1217ddd` (`1217dddc5422ff55892de4bcae4f7c5f7c016308`). The release ZIP is 312,145,431 bytes with SHA-256 `8de7522a15abad5b29bb675a97ea4bf0ace8bed7aeb606a456fcf0e43f354be9`. [Release](https://github.com/Dhruvaps/oyeclicky/releases/tag/v1.2.0-rc.1) · [Download](https://github.com/Dhruvaps/oyeclicky/releases/download/v1.2.0-rc.1/OyeClicky-win-x64.zip) · [Publish run](https://github.com/Dhruvaps/oyeclicky/actions/runs/49958022508)
+
+Hosted Windows x64 CI (`49877418406`) and browser/desktop integration (`49877416306`) both passed on `1217ddd`, and published update integration (`49966263085`) verified discovering `v1.2.0-rc.1` from the official GitHub release feed and staging it side-by-side alongside a running `v1.1.0-rc.1` process without modifying the running executable. [Windows build](https://github.com/Dhruvaps/oyeclicky/actions/runs/49877418406) · [Desktop integration](https://github.com/Dhruvaps/oyeclicky/actions/runs/49877416306) · [Update integration](https://github.com/Dhruvaps/oyeclicky/actions/runs/49966263085)
+
+- **Verified on hosted Windows (`1217ddd`)**: All 66 regression checks (including the original 57), conversation recovery and no-replay checks, clipboard stage and unique-marker ownership restoration, Kokoro-to-Zipformer local speech and Stop recognition, WGC/DXGI capture (`517 ms` WGC 1024×768 sample) and 180.8 s soak, and the visual drawing probe (transparent desktop pixels, click-through, capture exclusion, export, undo/redo, and Stop cleanup).
+- **Still requires physical laptop validation**: Native Microsoft Calculator startup/result verification/no redundant approvals (absent from hosted image; Chrome Calculator fixture verified `8820`), live Codex token counts and first-response latency (cloud proxy returned HTTP CONNECT 403), physical 60 FPS GPU presentation vs hosted surface updates (`16.8` drawing surface updates/s, `28.0` overlay updates/s), mixed-DPI grounding, live speech and visual walkthroughs, Indian English WER, and long-duration stability. General 3D model imports, physics demonstrations, and per-phrase narration synchronization remain unfinished. [Laptop instructions](WINDOWS.md) · [Benchmarks](BENCHMARK_RESULTS.md)
+
 ## Laptop acceptance for v1.1.0-rc.1
 
 The user reported 17 of 18 passes on the physical Windows laptop. Calculator was slow and asked for additional task authorization. Typing throughput also needs improvement.

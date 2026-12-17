@@ -45,7 +45,7 @@ The paced, generated English speech fixture on Linux recognized all ten referenc
 
 ## v1.2.0-rc.1
 
-The user reported 17 of 18 prior-candidate laptop acceptance passes. Calculator was slow and requested an extra scope approval. The user also flagged typing throughput. The reported Codex example used 23,332 input tokens with 22,184 cached, and 30 output tokens.
+Published from `1217ddd` ([Release](https://github.com/Dhruvaps/oyeclicky/releases/tag/v1.2.0-rc.1) · [Windows build `49877418406`](https://github.com/Dhruvaps/oyeclicky/actions/runs/49877418406) · [Browser & desktop CI `49877416306`](https://github.com/Dhruvaps/oyeclicky/actions/runs/49877416306) · [Update check `49966263085`](https://github.com/Dhruvaps/oyeclicky/actions/runs/49966263085)). The user reported 17 of 18 prior-candidate laptop acceptance passes. Calculator was slow and requested an extra scope approval. The user also flagged typing throughput. The reported Codex example used 23,332 input tokens with 22,184 cached, and 30 output tokens.
 
 | Measurement | Result | Scope |
 |---|---:|---|
@@ -56,17 +56,18 @@ The user reported 17 of 18 prior-candidate laptop acceptance passes. Calculator 
 
 The context fixture measures a 75.5% reduction in serialized bytes. Cloud token usage depends on the model, cache, session history and screenshot selection. A matched live before/after token and first-response benchmark still needs an authenticated session. Physical microphone timing, Indian English accuracy, real Calculator startup, mixed-DPI accuracy and presented frame rate require the laptop. [Reproduction instructions](WINDOWS.md)
 
-The final Windows browser integration verified 8820 in the native dispatch and readback fixture. Seven verified UI Automation clicks took 1,922.3 ms. The batched path took 161.2 ms, including 77.7 ms readiness, 0.2 ms dispatch and 81.4 ms verification. It measures a ready Chrome fixture with a Calculator-like display. Microsoft Calculator is absent from the hosted image.
+Across two hosted Windows browser integration runs (`49876532582` and `49877416306`), the isolated Chrome Calculator fixture verified `8820` in `161.2 ms` (`77.7 ms` readiness, `0.2 ms` dispatch, `81.4 ms` verification) and `386.8 ms` (`186.8 ms` readiness, `0.3 ms` dispatch, `197.1 ms` verification), compared with `1,922.3 ms` and `4,973.0 ms` for seven verified UI Automation clicks. Microsoft Calculator is absent from the hosted image.
 
-| 500 Unicode code units | Per-character calls | One native batch |
+| 500 Unicode code units (`49876532582` / `49877416306`) | Per-character calls | One native batch |
 |---|---:|---:|
-| Native input dispatch | 35.7 ms | 5.3 ms |
-| Browser processing from first to last DOM input event | 289.4 ms | 327.9 ms |
-| Verification after dispatch | 300.9 ms | 334.1 ms |
+| Native input dispatch | 35.7 ms / 67.8 ms | 5.3 ms / 11.0 ms |
+| Browser processing from first to last DOM input event | 289.4 ms / 647.0 ms | 327.9 ms / 765.0 ms |
+| Verification after dispatch | 300.9 ms / 669.6 ms | 334.1 ms / 780.0 ms |
 
-The batched dispatch was faster and the full Chrome input path remained above 200 ms. A separate short Notepad command took 333.0 ms to prepare a blank editor, 1.0 ms to dispatch and 91.9 ms to verify. These are individual hosted samples. [Windows browser and desktop CI](https://github.com/Dhruvaps/oyeclicky/actions/runs/49876532582)
+Batched dispatch reduced native input dispatch time in both runs, while full Chrome DOM processing and verified readback remained above 200 ms. A separate Notepad command on `49877416306` took `381.7 ms` editor ready, `1.6 ms` dispatch, and `212.7 ms` verify (`333.0 ms` / `1.0 ms` / `91.9 ms` on `49876532582`).
 
-The paced speech benchmark reran the real local voice models and recognized all ten words in two generated English references. The first partial for the longer phrase arrived at 1,465 ms and the final at 3,398 ms from feed start. Stop finalized at 1,392 ms. The fixture had zero edits. Its generated English audio gives no measured Indian English word error rate or live microphone latency.
+On `49877418406` (`1217ddd`), the hosted Windows probe measured `0.23%` idle CPU (`5.00 s`) and `280.1 MiB` working set, `28.0 updates/s` overlay cursor tracking (`exclusion set True`), `517 ms` WGC 1024×768 acquisition, and `16.8 drawing surface updates/s` (`38.6 ms` dispatch, `12.24%` CPU, `288.8 MiB`, desktop pixels, click-through, export, undo/redo, and Stop verified). Hosted drawing surface updates are distinct from presented GPU frames. The 180.8 s capture soak previewed 97 frames with working set `210.1 MiB` start, `213.1 MiB` peak, and `106.5 MiB` final, private memory `89.3 → 72.9 MiB`, and handles `1,075 → 1,156` (`1,111`, `1,141`, `1,157` at quarters). Clipboard stage and unique-marker restoration passed.
 
+The paced speech benchmark reran the real local voice models and recognized all ten words in two generated English references (Kokoro `24000 Hz, 67203 samples` -> Zipformer final `106 blocks` and local Stop recognized on `49877418406`; `1,465 ms` partial / `3,398 ms` final and `1,392 ms` Stop on the paced Linux fixture). Its generated English audio gives no measured Indian English word error rate or live microphone latency.
 
 An authenticated synthetic Codex request could not complete in this cloud because the inference proxy returned HTTP CONNECT 403. No live token reduction or first-response latency is available for this candidate. The matching model-response benchmark requires the signed-in Windows laptop.
