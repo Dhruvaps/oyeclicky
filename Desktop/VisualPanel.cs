@@ -112,13 +112,16 @@ sealed partial class Assistant
                 status.Text="Running "+preset+" demo";
             } catch(Exception ex) { status.Text=ex.Message; }
         };
-        stack.Children.Add(new Expander{Header="Drawing",Content=new StackPanel{Spacing=6,Children={
+        var cleanupSlider=new Slider{Header="Auto-clear guidance (s)",Minimum=1,Maximum=15,StepFrequency=0.5,Value=2.0,Width=180};
+        cleanupSlider.ValueChanged+=(_,_)=>visuals.GuidanceDurationSeconds=cleanupSlider.Value;
+        stack.Children.Add(new Expander{Header="Drawing",HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Content=new StackPanel{Spacing=6,Children={
             drawingMode,new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={tools,colors,thickness}},
             label,new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={
-                Edit("Undo","undo"),Edit("Redo","redo"),Edit("Clear","clear"),export,load,import3d}},
+                Edit("Undo","undo"),Edit("Redo","redo"),Edit("Clear","clear"),Edit("Pin","pin"),export,load,import3d}},
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={
                 Edit("Pause","pause"),Edit("Resume","resume"),Edit("Replay","replay"),Edit("Prev","previous step"),Edit("Next","next step")}},
-            new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={physicsPresets,runPhysics}},status
+            new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={physicsPresets,runPhysics}},
+            cleanupSlider,status
         }}});
     }
 

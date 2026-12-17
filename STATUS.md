@@ -1,5 +1,13 @@
 # OyeClicky status
 
+## v1.3.0-rc.1 candidate
+
+- **Text generation & native input**: `Routine.Parse` distinguishes literal typing from generative prompts (such as `"Open Notepad and type a 200-word paragraph about AI"`). `WindowsTools.Act` supports replacing existing `TextPattern` documents via `Ctrl+A` + `ClipboardPaste` (`>= 64` chars), chunked `SendInput` Unicode batching (32-char batches) to prevent dropped/repeated keys in modern tabbed Notepad, and bounded `documentText` inspection.
+- **Provider routing & Model Studio**: `ProviderRouter` and `ProviderSettings` auto-detect FreeLLMAPI's configured port (`http://127.0.0.1:31415/v1` from `%APPDATA%\FreeLLMAPI\config.json`), remove the `codexSignedIn || true` bypass, add `Strict` vs `Smart` routing modes, 5 task roles, model discovery (`/v1/models`, `/api/tags`), connection latency testing, and per-provider token/latency reporting (`tokens unavailable` when unreported).
+- **Drawing lifecycle & compound 3D**: Temporary UI guidance and explanation scenes fade out and auto-clear after the configurable cleanup delay (default `2.0 s`, after narration finishes), while manual/pinned drawings persist. `VisualScene.LocalCommand` supports compound 3D modifications (`"Rotate the cube 90 degrees and switch to wireframe mode"`).
+- **Liquid-Glass UI & Companion**: Native `DesktopAcrylicBackdrop`, translucent glass cards, animated 7-state Voice Orb (`Idle`, `Listening`, `Thinking`, `Speaking`, `Executing`, `Drawing`, `Error`), compact floating voice mode, and permitted routine apps (`TaskAuthorization`).
+- **Local Windows 3440×1440 validation**: `setup-windows.ps1` built `v1.3.0-rc.1` with `0 Warning(s), 0 Error(s)`, passed all `71` regression checks, `Checks --protocol` (`codex-cli 0.178.0`), and `runner-probe.ps1` (`DXGI 59 ms`, `WGC 212 ms`, `33.8` overlay updates/s, `16.3` drawing surface updates/s, `0.06%` idle CPU, `319.0 MiB`). Visual UI inspected at `520×680`.
+
 ## Post-v1.2.0-rc.1 development checkpoint
 
 Building on `v1.2.0-rc.1` (`1217ddd`), main now adds:

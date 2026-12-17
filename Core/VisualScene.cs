@@ -133,6 +133,25 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
     public static string? LocalCommand(string request)
     {
         string text=request.Trim().TrimEnd('.','!','?').ToLowerInvariant();
+        if(text is "pin drawing" or "keep drawing" or "pin this drawing") return "pin";
+        if(text is "unpin drawing" or "unpin this drawing") return "unpin";
+        if(text.Contains(" and ",StringComparison.Ordinal)) {
+            var parts=text.Split(" and ",StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+            if(parts.Length>=2) {
+                var resolved=new List<string>(parts.Length);
+                foreach(var part in parts) {
+                    var single=SingleLocalCommand(part);
+                    if(single==null) { resolved.Clear(); break; }
+                    resolved.Add(single);
+                }
+                if(resolved.Count==parts.Length) return string.Join(";",resolved);
+            }
+        }
+        return SingleLocalCommand(text);
+    }
+
+    static string? SingleLocalCommand(string text)
+    {
         if(text is "undo drawing" or "undo the previous drawing" or "undo annotation") return "undo";
         if(text is "redo drawing" or "redo annotation") return "redo";
         if(text is "clear the screen" or "clear drawing" or "clear annotations") return "clear";
@@ -144,10 +163,10 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
         if(text is "replay drawing" or "replay animation") return "replay";
         if(text is "zoom in" or "make it larger" or "make the drawing larger") return "zoom in";
         if(text is "zoom out" or "make it smaller" or "make the drawing smaller") return "zoom out";
-        if(text is "show wireframe" or "wireframe mode") return "wireframe";
-        if(text is "show solid" or "solid mode") return "solid";
-        if(text is "orthographic view" or "switch to orthographic") return "orthographic";
-        if(text is "perspective view" or "switch to perspective") return "perspective";
+        if(text is "show wireframe" or "wireframe mode" or "switch to wireframe" or "switch to wireframe mode") return "wireframe";
+        if(text is "show solid" or "solid mode" or "switch to solid" or "switch to solid mode") return "solid";
+        if(text is "orthographic view" or "switch to orthographic" or "switch to orthographic view") return "orthographic";
+        if(text is "perspective view" or "switch to perspective" or "switch to perspective view") return "perspective";
         if(text is "next step" or "advance walkthrough") return "next step";
         if(text is "previous step" or "back step") return "previous step";
         foreach(var kind in Models.Where(k=>k!="mesh"))
@@ -157,7 +176,10 @@ public sealed record VisualScene(SceneObject[] Objects,SceneNode[]? Nodes=null,S
         if(text is "demonstrate a spring" or "show spring physics") return "physics spring";
         if(text is "demonstrate an orbit" or "show orbit physics") return "physics orbit";
         if(text is "demonstrate elastic collision" or "show collision physics") return "physics collision";
-        if(Regex.IsMatch(text,@"^rotate the model [0-9]{1,3} degrees(?: (?:around|on) [xyz])?$")) return text;
+        if(Regex.IsMatch(text,@"^rotate (?:the )?(?:model|cube|sphere|pyramid|cylinder|cone|axes|mesh) [0-9]{1,3} degrees(?: (?:around|on) [xyz])?$")) {
+            var m=Regex.Match(text,@"([0-9]{1,3}) degrees(?: (?:around|on) ([xyz]))?$");
+            return "rotate the model "+m.Groups[1].Value+" degrees"+(m.Groups[2].Success?" around "+m.Groups[2].Value:"");
+        }
         if(text.Contains("arrow",StringComparison.Ordinal) && Regex.IsMatch(text,@"^make (?:the|this|that) arrow (?:thicker|thinner|blue|red|green|yellow|purple|white)\b"))
             return text;
         if(text is "move the diagram to the left" or "move the diagram to the right" or "make the background dimmer") return text;

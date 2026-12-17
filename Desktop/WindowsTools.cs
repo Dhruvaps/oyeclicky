@@ -11,7 +11,7 @@ internal sealed record ControlRef(int Id,string Name,int Kind,string Identity,in
     },center=new[]{X,Y}};
 }
 
-internal sealed record WindowView(nint Handle,int Pid,string App,string Title,List<ControlRef> Controls)
+internal sealed record WindowView(nint Handle,int Pid,string App,string Title,List<ControlRef> Controls,string? DocumentText=null)
 {
     public string Description => $"{App} ({Pid}) — {Title}";
     public ControlRef Find(int id) => Controls.SingleOrDefault(x=>x.Id==id) ??
@@ -198,12 +198,20 @@ internal static class WindowsTools
         var controls=new List<ControlRef>();
         var client=Client();
         var walker=client.ControlViewWalker;
+        string? docText=null;
         foreach(var e in Elements(client,hwnd,token)) {
             var item=Describe(e,controls.Count+1,walker);
-            if(item!=null) controls.Add(item);
+            if(item!=null) {
+                controls.Add(item);
+                if(docText==null && item.Kind is 50004 or 50030 && e.CurrentIsPassword==0 &&
+                    e.GetCurrentPattern(10014) is IUIAutomationTextPattern tp) {
+                    string raw=tp.DocumentRange.GetText(2000).TrimEnd('\r','\n');
+                    if(raw.Length>0) docText=raw;
+                }
+            }
             if(controls.Count==160) break;
         }
-        return new(hwnd,pid,process.ProcessName,Name(hwnd),controls);
+        return new(hwnd,pid,process.ProcessName,Name(hwnd),controls,docText);
     }
     static void VerifyWindow(WindowView view)
     {
@@ -458,7 +466,7 @@ internal static class WindowsTools
                 if (read!().TrimEnd('\r','\n').Length!=0) throw new InvalidOperationException("Notepad document is no longer blank");
                 measure?.Invoke("editor ready",typing.Elapsed.TotalMilliseconds);
                 typing.Restart();
-                using(var paste=routine.Text.Length>=512?ClipboardPaste.TrySet(clipboardOwner,routine.Text):null) {
+                using(var paste=routine.Text.Length>=64 || routine.Text.Contains('\n')?ClipboardPaste.TrySet(clipboardOwner,routine.Text):null) {
                     if(paste==null) TextInput(destination,routine.Text,token);
                     else {
                         if(!paste.StillCurrent || read().TrimEnd('\r','\n').Length!=0)
@@ -589,7 +597,13 @@ internal static class WindowsTools
             if(character=='\n') AppendKey(entries,13);
             else AppendUnicode(entries,character);
         }
-        if(entries.Count>0) Dispatch(window,entries.ToArray(),token);
+        // Chunk SendInput in 32-char (64-event) batches so modern WinUI/RichEdit editors do not drop or repeat keys.
+        const int batchEvents=64;
+        for(int offset=0;offset<entries.Count;offset+=batchEvents) {
+            int count=Math.Min(batchEvents,entries.Count-offset);
+            Dispatch(window,entries.GetRange(offset,count).ToArray(),token);
+            if(offset+count<entries.Count) Thread.Sleep(2);
+        }
     }
 
     internal static async Task PrepareScrollCheck(WindowView view,ControlRef item,CancellationToken token)
@@ -782,6 +796,10 @@ internal static class WindowsTools
             "shift+tab"=>[16,9],
             "escape"=>[27],
             "enter"=>[13],
+            "ctrl+a"=>[17,65],
+            "ctrl+c"=>[17,67],
+            "ctrl+v"=>[17,86],
+            "ctrl+z"=>[17,90],
             "ctrl+f"=>[17,70],
             "alt+left"=>[18,37],
             "alt+right"=>[18,39],
@@ -797,7 +815,7 @@ internal static class WindowsTools
         },token);
     }
 
-    public static async Task Act(WindowView view,ControlRef item,Proposal proposal,CancellationToken token)
+    public static async Task Act(WindowView view,ControlRef item,Proposal proposal,CancellationToken token,nint clipboardOwner=0)
     {
         await Focus(view,token);
         var e=Resolve(view,item,token);
@@ -813,14 +831,27 @@ internal static class WindowsTools
                     break;
                 }
                 var text=e.GetCurrentPattern(10014) as IUIAutomationTextPattern;
-                if(text==null || text.DocumentRange.GetText(2).TrimEnd('\r','\n').Length!=0)
-                    throw new InvalidOperationException("Cannot safely type into this field without a value pattern or verified blank editor.");
+                if(text==null)
+                    throw new InvalidOperationException("Cannot safely type into this field without a value or text pattern.");
                 e.SetFocus();
                 if(!FocusedControl(view.Handle,item.Identity,token))
                     throw new InvalidOperationException("The requested field did not receive focus.");
-                TextInput(view.Handle,proposal.Value,token);
-                await Wait(()=>FocusedControl(view.Handle,item.Identity,token) &&
-                    text.DocumentRange.GetText(12002).TrimEnd('\r','\n')==proposal.Value,token);
+                string normalizedExpected=proposal.Value.Replace("\r\n","\n").Replace('\r','\n');
+                if(text.DocumentRange.GetText(2).TrimEnd('\r','\n').Length!=0) {
+                    Keys(view.Handle,token,17,65);
+                    if(normalizedExpected.Length==0) { Keys(view.Handle,token,8); break; }
+                }
+                using(var paste=clipboardOwner!=0 && (normalizedExpected.Length>=64 || normalizedExpected.Contains('\n'))
+                    ?ClipboardPaste.TrySet(clipboardOwner,normalizedExpected):null) {
+                    if(paste!=null) {
+                        if(!paste.StillCurrent) throw new InvalidOperationException("The clipboard changed before paste.");
+                        Keys(view.Handle,token,17,86);
+                    } else {
+                        TextInput(view.Handle,normalizedExpected,token);
+                    }
+                    await Wait(()=>FocusedControl(view.Handle,item.Identity,token) &&
+                        text.DocumentRange.GetText(12002).Replace("\r\n","\n").Replace('\r','\n').TrimEnd('\n')==normalizedExpected.TrimEnd('\n'),token);
+                }
                 break;
             case "scroll":
                 if(proposal.Value is not ("up" or "down")) throw new ArgumentException("Invalid direction");

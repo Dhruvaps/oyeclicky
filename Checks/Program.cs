@@ -303,6 +303,23 @@ var tests = new (string Name, Func<bool> Run)[] {
         return conv[0].Profile.Id=="ollama" && vis[0].Profile.Id=="freellmapi" &&
             summary.Contains("[Local]") && summary.Contains("120");
     }),
+    ("generative notepad routing, paragraph proposals, strict provider and compound 3D",()=> {
+        var literal=Routine.Parse("Open Notepad and type Hello Dhruva.");
+        var generative=Routine.Parse("Open Notepad and type a 200-word paragraph about artificial intelligence.");
+        var paragraph=Proposal.Parse("""{"action":"type","target":1,"value":"Artificial intelligence enables computers to learn from data and reason about complex problems.","reply":""}""");
+        var router=new ProviderRouter();
+        router.Profiles[1]=router.Profiles[1] with { Enabled=true };
+        router.Routing=new(ConversationProviderId:"codex",Mode:RoutingMode.Strict);
+        var strictOut=router.ResolveCandidates(TaskRole.Conversation,requiresVision:false,codexSignedIn:false);
+        var auth=new TaskAuthorization(DesktopMode.AssistedDrive,"Select the paragraph and convert it to uppercase",
+            new(100,1,"notepad","Untitled - Notepad"),CancellationToken.None,new HashSet<string>(StringComparer.OrdinalIgnoreCase){"notepad"});
+        var perm=auth.Evaluate(new(new("key",1,"Ctrl+A",""),new(100,1,"notepad","Untitled - Notepad"),"","","",true));
+        return literal?.Text=="Hello Dhruva." && generative is null &&
+            paragraph.Value.StartsWith("Artificial intelligence",StringComparison.Ordinal) &&
+            strictOut.Count==0 &&
+            perm==TaskPermission.Authorized &&
+            VisualScene.LocalCommand("Rotate the cube 90 degrees and switch to wireframe mode")=="rotate the model 90 degrees;wireframe";
+    }),
     ("NaN", () => Rejects<ArgumentOutOfRangeException>(() => screen.Target(double.NaN,0))),
     ("outside", () => Rejects<ArgumentOutOfRangeException>(() => screen.Target(0,1.01))),
     ("empty", () => Rejects<InvalidOperationException>(() => default(MonitorBounds).Target(0,0))),

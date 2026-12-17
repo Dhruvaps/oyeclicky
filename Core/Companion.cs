@@ -79,9 +79,9 @@ public sealed record Proposal(string Action,int Target,string Value,string Reply
         switchWindow activates with permission. IDs expire after actions. Use current control IDs for point, click,
         doubleClick, type, drag, expand and scroll. Point highlights only. Prefer title-bar Close over tab Close.
         For unlabeled controls use pointVisual with x,y fractions relative to the supplied image, only after observe.
-        Type replaces editable text. Click may specify an expected new label. Drag value is the destination ID.
+        Type replaces editable text with the exact content to insert (never pass the user's prompt or instructions as literal text; generate requested paragraphs/essays first, then pass the generated text as value). Click may specify an expected new label. Drag value is the destination ID.
         Scroll value is up or down. Expand value is expand or collapse. Wait verifies a title substring or control:Exact accessible label.
-        Key accepts Tab, Shift+Tab, Escape, Enter, Ctrl+F, Alt+Left or Alt+Right. Open/switch accepts
+        Key accepts Tab, Shift+Tab, Escape, Enter, Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+Z, Ctrl+F, Alt+Left or Alt+Right. Open/switch accepts
         chrome, notepad, explorer or calculator. For Chrome searches use newTab then search with the plain query.
         Only draw for requested visual guidance or explanation and only when the drawing protocol is supplied.
         Use 0 and empty value for unused fields. No credentials, transactions, destructive or security changes.

@@ -39,13 +39,13 @@ sealed partial class Assistant : Application
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         var title = new Microsoft.Windows.ApplicationModel.Resources.ResourceLoader().GetString("PanelTitle");
         panel = new Window { Title = title };
-        panel.AppWindow.Resize(new(500, 620));
+        try { panel.SystemBackdrop = new DesktopAcrylicBackdrop(); } catch { /* Headless or unsupported backdrop */ }
+        panel.AppWindow.Resize(new(520, 680));
         var cyan = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 64, 233, 255));
         var status = new TextBlock { Text = "Pointer off" };
         var toggle = new ToggleSwitch { Header = "Highlight cursor" };
         var stack = new StackPanel {
-            Padding = new Thickness(22), Spacing = 10,
-            Children = { new TextBlock { Text = title, FontSize = 25, FontWeight=Microsoft.UI.Text.FontWeights.SemiBold } }
+            Padding = new Thickness(18), Spacing = 10
         };
         panel.Content = new ScrollViewer { Content = stack };
         marker = new Window { Content = new Grid { Background = cyan } };

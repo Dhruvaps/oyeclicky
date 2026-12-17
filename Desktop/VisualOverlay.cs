@@ -48,10 +48,15 @@ internal sealed class VisualOverlay : IDisposable
     public string ColorHex {get;set;}="#40E9FF";
     public string Text {get;set;}="Note";
     public double Thickness {get;set;}=4;
+    public double GuidanceDurationSeconds {get;set;}=2.0;
+    public bool Pinned {get;set;}
+    DispatcherTimer? sceneExpiry;
+    long? sceneFadeStart,guideFadeStart;
     public VisualScene Scene=>scene;
     public bool Visible=>surface?.Visible==true;
     public nint Handle=>surface?.Handle??0;
     public long Frames {get;private set;}
+    public double LastFrameMs {get;private set;}
     public MonitorBounds Bounds=>bounds;
     public bool Excluded {get;private set;}
 
@@ -76,10 +81,13 @@ internal sealed class VisualOverlay : IDisposable
         canvas.SizeChanged+=(_,_)=>Render();
     }
 
-    public void Replace(VisualScene replacement,MonitorBounds area,bool atSpeech=false)
+    public void Replace(VisualScene replacement,MonitorBounds area,bool atSpeech=false,bool pinned=true)
     {
         replacement=replacement.Validated();
         PresentError=null;
+        sceneExpiry?.Stop();
+        sceneFadeStart=null;
+        Pinned=pinned;
         if(replacement.Objects.Length>0) EnsureWindow();
         Remember();
         scene=replacement;
@@ -88,6 +96,28 @@ internal sealed class VisualOverlay : IDisposable
         speechPending=atSpeech && replacement.Objects.Any(o=>o.Delay>0 || o.Cue>0);
         ResetTime();
         Place(area);
+    }
+
+    /// <summary>
+    /// Schedules automatic fade-out and cleanup for temporary AI explanation scenes after narration finishes.
+    /// </summary>
+    public void ScheduleCleanupAfterNarration()
+    {
+        if(Pinned || scene.Objects.Length==0) return;
+        sceneExpiry??=new();
+        sceneExpiry.Stop();
+        sceneExpiry.Interval=TimeSpan.FromSeconds(Math.Clamp(GuidanceDurationSeconds,0.5,30));
+        sceneExpiry.Tick-=BeginSceneFade;
+        sceneExpiry.Tick+=BeginSceneFade;
+        sceneExpiry.Start();
+    }
+
+    void BeginSceneFade(object? sender,object args)
+    {
+        sceneExpiry?.Stop();
+        if(Pinned || scene.Objects.Length==0) return;
+        sceneFadeStart=Stopwatch.GetTimestamp();
+        Tick(true);
     }
 
     public async Task VerifyPresented(long previousFrame,CancellationToken token)
@@ -114,21 +144,30 @@ internal sealed class VisualOverlay : IDisposable
         if(number.HasValue) text=$"{number}. {text}";
         guide=new("guide","arrow",[start,new(start.X,point.Y),point],Width:5,Label:text,Style:"curved",Motion:"draw");
         guideBounds=area;
+        guideFadeStart=null;
         ResetTime();
         // Keep an editable diagram on its original display.
         Place(scene.Objects.Length==0 || bounds==area?area:bounds);
-        expiry??=new(){Interval=TimeSpan.FromSeconds(8)};
+        expiry??=new();
         expiry.Stop();
+        expiry.Interval=TimeSpan.FromSeconds(Math.Clamp(GuidanceDurationSeconds,0.5,30));
         expiry.Tick-=EndGuide;
         expiry.Tick+=EndGuide;
         expiry.Start();
     }
 
-    void EndGuide(object? sender,object args)=>ClearGuide();
+    void EndGuide(object? sender,object args)
+    {
+        expiry?.Stop();
+        if(guide==null) return;
+        guideFadeStart=Stopwatch.GetTimestamp();
+        Tick(true);
+    }
     public void ClearGuide()
     {
         if(guide==null) return;
         expiry?.Stop();
+        guideFadeStart=null;
         guide=null;
         guideBounds=null;
         Render();
@@ -295,10 +334,23 @@ internal sealed class VisualOverlay : IDisposable
 
     public bool Edit(string command,MonitorBounds area)
     {
+        if(command.Contains(';',StringComparison.Ordinal)) {
+            bool any=false;
+            foreach(var part in command.Split(';',StringSplitOptions.RemoveEmptyEntries))
+                any|=EditSingle(part,area);
+            return any;
+        }
+        return EditSingle(command,area);
+    }
+
+    bool EditSingle(string command,MonitorBounds area)
+    {
         switch(command) {
             case "undo": return Restore(undo,redo,area);
             case "redo": return Restore(redo,undo,area);
             case "clear": Replace(VisualScene.Empty,area); return true;
+            case "pin": Pinned=true; sceneExpiry?.Stop(); sceneFadeStart=null; return scene.Objects.Length>0;
+            case "unpin": Pinned=false; ScheduleCleanupAfterNarration(); return scene.Objects.Length>0;
             case "pause": pausedAt=Elapsed; paused=true; Tick(false); return Visible;
             case "resume":
                 if(!paused) return false;
@@ -428,6 +480,10 @@ internal sealed class VisualOverlay : IDisposable
     public void Stop()
     {
         expiry?.Stop();
+        sceneExpiry?.Stop();
+        sceneFadeStart=null;
+        guideFadeStart=null;
+        Pinned=false;
         guide=null;
         guideBounds=null;
         scene=VisualScene.Empty;
@@ -755,24 +811,38 @@ internal sealed class VisualOverlay : IDisposable
         return new(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Abs(b.X-a.X),Math.Abs(b.Y-a.Y));
     }
 
-    static SolidColorBrush Brush(string hex)=>new(Color.FromArgb(255,
-        Convert.ToByte(hex.Substring(1,2),16),Convert.ToByte(hex.Substring(3,2),16),Convert.ToByte(hex.Substring(5,2),16)));
+    static readonly Dictionary<string,SolidColorBrush> BrushCache=new(StringComparer.OrdinalIgnoreCase);
+    static SolidColorBrush Brush(string hex)=>BrushCache.TryGetValue(hex,out var cached)?cached:
+        BrushCache[hex]=new(Color.FromArgb(255,
+            Convert.ToByte(hex.Substring(1,2),16),Convert.ToByte(hex.Substring(3,2),16),Convert.ToByte(hex.Substring(5,2),16)));
 
     double Elapsed=>paused?pausedAt:speechPending?0:Math.Max(0,Stopwatch.GetElapsedTime(started).TotalSeconds);
-    bool NeedsFrames(double elapsed)=>!paused && !speechPending && rendered.Any(row=>
+    bool NeedsFrames(double elapsed)=>!paused && !speechPending && (sceneFadeStart!=null || guideFadeStart!=null || rendered.Any(row=>
         elapsed<row.Object.Delay || row.Object.Kind=="physics" ||
         row.Object.Motion is "pulse" or "spin" or "bounce" or "flow" ||
-        row.Object.Motion=="draw" && elapsed<row.Object.Delay+.9);
+        row.Object.Motion=="draw" && elapsed<row.Object.Delay+.9));
 
     void Frame()
     {
         double elapsed=Elapsed;
+        double sceneFade=1,guideFade=1;
+        if(sceneFadeStart is { } sf) {
+            double t=Stopwatch.GetElapsedTime(sf).TotalSeconds;
+            if(t>=0.35) { sceneFadeStart=null; Replace(VisualScene.Empty,bounds); return; }
+            sceneFade=1-t/0.35;
+        }
+        if(guideFadeStart is { } gf) {
+            double t=Stopwatch.GetElapsedTime(gf).TotalSeconds;
+            if(t>=0.35) { ClearGuide(); return; }
+            guideFade=1-t/0.35;
+        }
         foreach(var (o,element,update) in rendered) {
             if(o.Cue>0 && speechCue<o.Cue) { element.Opacity=0; continue; }
             double baseTime=o.Cue>0 && cueTimes.TryGetValue(o.Cue,out double ct)?ct+o.Delay:o.Delay;
             double local=elapsed-baseTime;
             if(local<0) { element.Opacity=0; continue; }
-            element.Opacity=o.Opacity*(o.Motion=="pulse"?.70+.30*Math.Sin(local*6):1);
+            double fade=o==guide?guideFade:sceneFade;
+            element.Opacity=fade*o.Opacity*(o.Motion=="pulse"?.70+.30*Math.Sin(local*6):1);
             if(o.Motion=="bounce") {
                 if(element.RenderTransform is not TranslateTransform tt) element.RenderTransform=tt=new();
                 tt.Y=Math.Sin(local*6)*6;
@@ -807,9 +877,11 @@ internal sealed class VisualOverlay : IDisposable
                 var renderer=renderTarget??=new();
                 await renderer.RenderAsync(canvas,area.Width,area.Height);
                 if(ticket!=generation || bounds!=area || window?.AppWindow.IsVisible!=true) continue;
+                var frameWatch=Stopwatch.StartNew();
                 var pixels=await renderer.GetPixelsAsync();
                 if(ticket!=generation || bounds!=area || window?.AppWindow.IsVisible!=true) continue;
                 surface.Present(area,pixels);
+                LastFrameMs=frameWatch.Elapsed.TotalMilliseconds;
                 Frames++;
             }
         } catch(Exception ex) {

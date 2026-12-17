@@ -25,9 +25,9 @@ public sealed record ActionEvidence(Proposal Proposal, DesktopTarget Target,
     string Control = "", string Container = "", string Destination = "", bool Grounded = false);
 
 /// <summary>Authorizes one request on a verified desktop scope. Calling code obtains evidence from Windows, not Codex.</summary>
-public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopTarget? initial, CancellationToken token) : IDisposable
+public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopTarget? initial, CancellationToken token, IReadOnlySet<string>? permittedApps = null) : IDisposable
 {
-    static readonly Regex Verb = new(@"\b(open|launch|start|switch|activate|focus|bring|click|tap|press|type|enter|write|fill|scroll|move|drag|navigate|browse|go to|search|calculate|compute|expand|collapse|select|pick|choose|use|play|pause|stop|sort|filter|change|copy|edit|create)\b",
+    static readonly Regex Verb = new(@"\b(open|launch|start|switch|activate|focus|bring|click|tap|press|type|enter|write|fill|scroll|move|drag|navigate|browse|go to|search|calculate|compute|expand|collapse|select|pick|choose|use|play|pause|stop|sort|filter|change|copy|edit|create|convert|uppercase|lowercase|rewrite|summarize|transform|format|replace)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     static readonly Regex Intent = new(@"^\s*(?:(?:please|now|then)\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:" + Verb.ToString() + ")",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -38,7 +38,7 @@ public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopT
     static readonly Regex DeniedApp = new(@"^(consent|credentialuibroker|winlogon|logonui|lsass|regedit|cmd|powershell|pwsh|windowsterminal|wt|openconsole|conhost|taskmgr|msiexec|mmc)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     static readonly HashSet<string> NavigationKeys = new(StringComparer.OrdinalIgnoreCase)
-        {"Tab","Shift+Tab","Escape","Ctrl+F","Alt+Left","Alt+Right"};
+        {"Tab","Shift+Tab","Escape","Ctrl+A","Ctrl+C","Ctrl+Z","Ctrl+F","Alt+Left","Alt+Right"};
     static readonly HashSet<string> RoutineSteps = new(StringComparer.Ordinal)
         {"open","switch","switchWindow","newTab","search","click","doubleClick","type","key","scroll","expand","drag"};
 
@@ -46,7 +46,7 @@ public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopT
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     readonly bool sensitiveRequest = Sensitive.IsMatch(request);
     readonly bool inputRequested=Regex.IsMatch(request,
-        @"\b(type|enter|write|fill|edit|compose|draft|search|look up|find|calculate|compute|create)\b",
+        @"\b(type|enter|write|fill|edit|compose|draft|search|look up|find|calculate|compute|create|convert|uppercase|lowercase|rewrite|summarize|transform|format|replace)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     readonly bool requestNamesInitial = initial?.MatchesRequest(request)==true;
     readonly bool potentialOtherTarget = initial!=null && !initial.MatchesRequest(request) && Regex.IsMatch(request,
@@ -74,6 +74,9 @@ public sealed class TaskAuthorization(DesktopMode mode, string request, DesktopT
         if (mode==DesktopMode.Review || IsSensitive(evidence)) return TaskPermission.ConfirmAction;
 
         if (approved?.SameScope(target)==true) return TaskPermission.Authorized;
+        if (explicitTask && permittedApps!=null && permittedApps.Contains(target.App) &&
+            (action.Action!="type" || inputRequested))
+            return TaskPermission.Authorized;
         if (!target.IsWindow && action.Action is not ("open" or "newTab")) return TaskPermission.Denied;
         if (explicitTask && (action.Action!="type" || inputRequested)) {
             if (target.MatchesRequest(request) && (!changedWithinApp ||

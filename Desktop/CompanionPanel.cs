@@ -37,6 +37,33 @@ sealed partial class Assistant
     TextBlock response=null!, aiStatus=null!, usageText=null!;
     ContentDialog? confirmation;
     Button sign=null!, ask=null!, fresh=null!;
+    Border? statePill, modelPill, privacyPill;
+    Microsoft.UI.Xaml.Shapes.Ellipse? orbCore, orbHalo;
+    CompanionState companionState=CompanionState.Idle;
+    readonly HashSet<string> permittedApps=new(StringComparer.OrdinalIgnoreCase){"notepad","calculator","CalculatorApp","explorer","chrome"};
+    static string RoutineAppsFile => Path.Combine(home,"routine-apps.txt");
+
+    void SetCompanionState(CompanionState state,string? activeModelLabel=null)
+    {
+        companionState=state;
+        string hex=LiquidGlass.StateColor(state);
+        if(orbCore!=null) {
+            orbCore.Fill=LiquidGlass.Hex(hex,230);
+            double size=state is CompanionState.Listening or CompanionState.Speaking?22:state==CompanionState.Idle?16:19;
+            orbCore.Width=orbCore.Height=size;
+        }
+        if(orbHalo!=null) {
+            orbHalo.Stroke=LiquidGlass.Hex(hex,140);
+            orbHalo.Fill=LiquidGlass.Hex(hex,state==CompanionState.Idle?(byte)20:(byte)48);
+        }
+        if(statePill?.Child is TextBlock st) {
+            st.Text=state.ToString();
+            st.Foreground=LiquidGlass.Hex(hex);
+            statePill.BorderBrush=LiquidGlass.Hex(hex,110);
+            statePill.Background=LiquidGlass.Hex(hex,34);
+        }
+        if(activeModelLabel!=null && modelPill?.Child is TextBlock mt) mt.Text=activeModelLabel;
+    }
 
     void ObserveWindow()
     {
@@ -74,7 +101,8 @@ sealed partial class Assistant
         timer.Start();
         updatePointer?.Invoke();
         if(pin==null) return false;
-        pinLifetime??=new DispatcherTimer{Interval=TimeSpan.FromSeconds(8)};
+        pinLifetime??=new DispatcherTimer();
+        pinLifetime.Interval=TimeSpan.FromSeconds(Math.Clamp(visuals.GuidanceDurationSeconds,0.5,30));
         pinLifetime.Stop();
         pinLifetime.Tick-=ExpirePin;
         pinLifetime.Tick+=ExpirePin;
@@ -125,9 +153,9 @@ sealed partial class Assistant
         SetupVisualControls(stack);
         sign=new Button{Content="Sign in with ChatGPT"};
         fresh=new Button{Content="New chat"};
-        ask=new Button{Content="Ask Codex"};
+        ask=new Button{Content="Ask"};
         aiStatus=new TextBlock{Text="Checking local Codex sign-in…",TextWrapping=TextWrapping.Wrap};
-        response=new TextBlock{TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true};
+        response=new TextBlock{Text="Ready for voice or text commands.",TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true,Opacity=0.85};
         share=new ToggleSwitch{Header="Share relevant monitor images and control names with Codex",IsEnabled=excluded};
         mode=new ComboBox{Header="Desktop mode",ItemsSource=new[]{"Guide","Review","Assisted Drive"},SelectedIndex=0};
         speak=new ToggleSwitch{Header="Speak answers",IsOn=File.Exists(Path.Combine(models,Speaker.Model,"model.onnx"))};
@@ -164,39 +192,72 @@ sealed partial class Assistant
                 File.WriteAllText(themePath,theme.SelectedIndex.ToString());
             } catch(IOException) { aiStatus.Text="Could not save theme"; }
         };
-        usageText=new TextBlock{Text="No Codex usage reported for this chat yet",TextWrapping=TextWrapping.Wrap};
-        var privacyBadge=new TextBlock{Text="Screen private • Guide",FontSize=12,Opacity=.8};
+        usageText=new TextBlock{Text="No provider usage recorded in this session yet.",TextWrapping=TextWrapping.Wrap};
+        try {
+            if(File.Exists(RoutineAppsFile)) {
+                var saved=File.ReadAllText(RoutineAppsFile).Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+                if(saved.Length>0) { permittedApps.Clear(); foreach(var a in saved) permittedApps.Add(a); }
+            }
+        } catch(IOException) { }
+        var (orbGrid,coreEl,haloEl)=LiquidGlass.CreateOrb();
+        orbCore=coreEl; orbHalo=haloEl;
+        statePill=LiquidGlass.Pill("Idle","#62DCCB");
+        modelPill=LiquidGlass.Pill("Codex","#79A9FF");
+        privacyPill=LiquidGlass.Pill("Screen private • Guide","#40E9FF");
         void UpdateBadge() {
-            string vis=share.IsOn?"Screen shared":"Screen private";
-            string m=Mode.ToString();
-            privacyBadge.Text=$"{vis} • {m}";
+            if(privacyPill?.Child is TextBlock pt)
+                pt.Text=(share.IsOn?"Screen shared":"Screen private")+" • "+Mode;
         }
         share.Toggled+=(_,_)=>UpdateBadge();
         mode.SelectionChanged+=(_,_)=>UpdateBadge();
         var compact=new ToggleSwitch{Header="Compact floating voice mode"};
-        var usageExpander=new Expander{Header="Codex & provider usage",Content=usageText};
-        var settingsExpander=new Expander{Header="AI settings and permissions"};
-        var settings=new StackPanel {Spacing=6,Children={
-            new TextBlock{Text="Codex stores threads locally. Shared images include the entire target monitor. Account limits apply.",TextWrapping=TextWrapping.Wrap},
-            share,mode,speak,voiceAsk,HandsFreeControl(),floating,theme,ProviderControls(),DiagnosticsControls(),UpdateControls()}};
+        var headerCard=LiquidGlass.Card(new StackPanel{
+            Spacing=8,
+            Children={
+                new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={
+                    orbGrid,
+                    new StackPanel{VerticalAlignment=VerticalAlignment.Center,Children={
+                        new TextBlock{Text="OyeClicky",FontSize=18,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold},
+                        new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={statePill,modelPill}}
+                    }}
+                }},
+                new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={privacyPill}}
+            }
+        },new Thickness(12,10,12,10));
+        stack.Children.Insert(0,headerCard);
+
+        var routineAppsBox=new TextBox{Header="Permitted routine apps (comma-separated)",Text=string.Join(", ",permittedApps)};
+        routineAppsBox.TextChanged+=(_,_)=>{
+            permittedApps.Clear();
+            foreach(var a in routineAppsBox.Text.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries))
+                permittedApps.Add(a);
+            try { Directory.CreateDirectory(home); File.WriteAllText(RoutineAppsFile,string.Join(",",permittedApps)); } catch(IOException) { }
+        };
+        var usageExpander=new Expander{Header="Usage & Performance",HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Content=LiquidGlass.Card(usageText)};
+        var settingsExpander=new Expander{Header="Settings & Permissions",HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+        var settings=new StackPanel {Spacing=8,Children={
+            new TextBlock{Text="Codex stores threads locally. Shared images include the entire target monitor. Account limits apply.",TextWrapping=TextWrapping.Wrap,FontSize=12,Opacity=0.8},
+            share,mode,routineAppsBox,speak,voiceAsk,HandsFreeControl(),floating,theme,ProviderControls(),DiagnosticsControls(),UpdateControls()}};
         settingsExpander.Content=settings;
         compact.Toggled+=(_,_)=>{
             if(compact.IsOn) {
                 advanced.IsExpanded=false;
                 settingsExpander.IsExpanded=false;
                 usageExpander.IsExpanded=false;
-                panel?.AppWindow.Resize(new(420,300));
+                panel?.AppWindow.Resize(new(420,310));
                 if(panel?.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.IsAlwaysOnTop=true;
             } else {
-                panel?.AppWindow.Resize(new(500,620));
+                panel?.AppWindow.Resize(new(520,680));
                 if(panel?.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.IsAlwaysOnTop=floating.IsChecked==true;
             }
         };
         int at=stack.Children.IndexOf(readback)+1;
+        var responseCard=LiquidGlass.Card(response,new Thickness(12,10,12,10));
+        responseCard.HorizontalAlignment=HorizontalAlignment.Stretch;
         foreach(var control in new UIElement[]{
-            privacyBadge,compact,
+            compact,
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={ask,fresh}},
-            aiStatus,new Expander{Header="Conversation",Content=response,IsExpanded=true},sign,
+            aiStatus,new Expander{Header="Conversation",HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Content=responseCard,IsExpanded=true},sign,
             usageExpander,settingsExpander}) stack.Children.Insert(at++,control);
         fresh.Click+=(_,_)=>{
             CancelAgent();
@@ -446,8 +507,9 @@ sealed partial class Assistant
                 ObserveWindow();
                 var area=VisualArea(lastExternal);
                 bool applied=visuals.Edit(visualCommand,area);
+                if(applied) providers.RecordLocalOperation();
                 BeginUsage();
-                aiStatus.Text=applied?"Drawing updated locally • zero Codex tokens":"No matching annotation to edit.";
+                aiStatus.Text=applied?"Local Drawing Engine • zero cloud tokens":"No matching annotation to edit.";
             } catch(Exception ex) { aiStatus.Text=ex.Message; }
             return;
         }
@@ -489,7 +551,8 @@ sealed partial class Assistant
             if(Mode==DesktopMode.Guide && routine?.Action is "calculate" or "calculationError") {
                 response.Text=routine.Action=="calculate" && Calculation.ReadExpression(routine.Text) is { } math
                     ?$"{math.Expression} = {math.Result:G29}." : routine.Text;
-                aiStatus.Text="Computed locally • zero Codex tokens";
+                providers.RecordLocalOperation();
+                aiStatus.Text="Local Calculator Engine • zero cloud tokens";
                 if(aloud) { queue.Writer.TryWrite(response.Text); queue.Writer.TryComplete(); await playback; }
                 return;
             }
@@ -509,7 +572,8 @@ sealed partial class Assistant
                     (stage,ms)=>timings.Add($"{stage} {ms:F1} ms")),token);
                 token.ThrowIfCancellationRequested();
                 response.Text=result;
-                aiStatus.Text="Verified on this PC • zero Codex tokens"+
+                providers.RecordLocalOperation();
+                aiStatus.Text="Local Execution • zero cloud tokens"+
                     (timings.Count==0?"":"\n"+string.Join(" • ",timings));
                 LogEvent(JournalEvent.ToolVerified,taskClock.ElapsedMilliseconds,detail:-1);
                 LogEvent(JournalEvent.TaskVerified,taskClock.ElapsedMilliseconds);
@@ -519,12 +583,24 @@ sealed partial class Assistant
             var initial=initialWindow==null?null:await Task.Run(()=>WindowsTools.TaskTarget(initialWindow.Handle,token),token)
                 .WaitAsync(TimeSpan.FromSeconds(8),token);
             authorization.Dispose();
-            authorization=new TaskAuthorization(Mode,request,initial,token);
+            authorization=new TaskAuthorization(Mode,request,initial,token,permittedApps);
+            SetCompanionState(visualRequest?CompanionState.Drawing:CompanionState.Thinking);
             bool inspect=share.IsOn && (Proposal.NeedsScreen(request) || rememberedPoint!=null) && target!=0;
             bool captureImage=inspect && Proposal.PrefersImage(request);
-            var role=visualRequest || captureImage?TaskRole.Visual:Mode!=DesktopMode.Guide || inspect?TaskRole.Automation:TaskRole.Conversation;
-            var candidates=providers.ResolveCandidates(role,captureImage,codexSignedIn || true);
-            if(candidates.Count==0) throw new InvalidOperationException("No enabled AI provider is configured for this request.");
+            var role=visualRequest?TaskRole.Drawing:captureImage?TaskRole.Visual:Mode!=DesktopMode.Guide || inspect?TaskRole.Automation:TaskRole.Conversation;
+            var candidates=providers.ResolveCandidates(role,captureImage,codexSignedIn);
+            if(candidates.Count==0) {
+                var primaryId=role switch {
+                    TaskRole.Visual=>providers.Routing.VisualProviderId,
+                    TaskRole.Automation=>providers.Routing.AutomationProviderId,
+                    TaskRole.Drawing=>providers.Routing.DrawingProviderId,
+                    TaskRole.Reasoning=>providers.Routing.ReasoningProviderId,
+                    _=>providers.Routing.ConversationProviderId
+                };
+                if(primaryId=="codex" && !codexSignedIn)
+                    throw new InvalidOperationException("Codex is not signed in. Sign in with ChatGPT or enable another provider in Model Studio.");
+                throw new InvalidOperationException("No authorized AI provider is enabled for this request.");
+            }
             CodexClient? client=null;
             await using var clientCleanup=new AsyncDisposableList();
             async Task<CodexClient> EnsureCodex() {
@@ -597,6 +673,7 @@ sealed partial class Assistant
                     drawingProtocol=visualRequest && (step==1 || !reuse)?VisualScene.ModelProtocol:null,
                     screen=screen?.Bounds,
                     window=view?.Description,
+                    documentText=view?.DocumentText,
                     windows=reuse && reuseWindows?null:windowLabels,
                     lastPoint=previousPointWindow==target && previousPoint!=null
                         ?new {id=previousPoint.Id,label=previousPoint.Name}:null,
@@ -618,10 +695,15 @@ sealed partial class Assistant
                 }
                 Proposal? proposal=null;
                 Exception? lastProviderError=null;
-                var activeCandidates=providers.ResolveCandidates(role,proposedImage!=null,codexSignedIn || true);
-                foreach(var (profile,selectedModel) in activeCandidates) {
+                string actualProvider="";
+                string actualModel="";
+                long actualLatencyMs=0;
+                var activeCandidates=providers.ResolveCandidates(role,proposedImage!=null,codexSignedIn);
+                for(int ci=0;ci<activeCandidates.Count;ci++) {
+                    var (profile,selectedModel)=activeCandidates[ci];
                     token.ThrowIfCancellationRequested();
-                    aiStatus.Text=$"{profile.Name} • step {step}"+(screen!=null?" • screen shared":"");
+                    aiStatus.Text=$"{profile.Name} ({selectedModel}) • step {step}"+(screen!=null?" • screen shared":"");
+                    var turnWatch=Stopwatch.StartNew();
                     try {
                         if(profile.Kind==ProviderKind.Codex) {
                             var codex=await EnsureCodex();
@@ -634,15 +716,22 @@ sealed partial class Assistant
                                 }
                                 SaveThread(id);
                             },token);
+                            actualProvider=profile.Name;
+                            actualModel=selectedModel;
+                            actualLatencyMs=turnWatch.ElapsedMilliseconds;
                         } else {
                             var (httpProposal,turnUsage)=await ProviderRouter.AskHttpProvider(
                                 profile,selectedModel,Prompt(false),proposedImage,EmitPhrase,token);
                             proposal=httpProposal;
                             providers.RecordUsage(turnUsage);
                             usageText.Text=providers.FormatUsageSummary();
+                            actualProvider=profile.Name;
+                            actualModel=string.IsNullOrWhiteSpace(turnUsage.Model)?selectedModel:turnUsage.Model;
+                            actualLatencyMs=turnUsage.LatencyMs;
                         }
+                        if(ci>0) providers.RecordFallback();
                         break;
-                    } catch(Exception ex) when(!token.IsCancellationRequested && activeCandidates.Count>1) {
+                    } catch(Exception ex) when(!token.IsCancellationRequested && ci+1<activeCandidates.Count) {
                         lastProviderError=ex;
                     }
                 }
@@ -655,10 +744,13 @@ sealed partial class Assistant
                 if(proposal.Action=="answer") {
                     if(!aloud) visuals.BeginSpeech();
                     queue.Writer.TryComplete();
-                    aiStatus.Text=aloud?"Speaking…":"Answered";
+                    SetCompanionState(aloud?CompanionState.Speaking:CompanionState.Idle,$"{actualProvider} • {actualModel}");
+                    aiStatus.Text=$"{actualProvider} ({actualModel}) • {actualLatencyMs} ms"+(aloud?" • Speaking…":"");
                     await playback;
                     token.ThrowIfCancellationRequested();
-                    aiStatus.Text="Answered • saved chat";
+                    visuals.ScheduleCleanupAfterNarration();
+                    SetCompanionState(CompanionState.Idle,$"{actualProvider} • {actualModel}");
+                    aiStatus.Text=$"{actualProvider} ({actualModel}) • {actualLatencyMs} ms";
                     LogEvent(JournalEvent.TaskVerified,taskClock.ElapsedMilliseconds);
                     return;
                 }
@@ -676,7 +768,7 @@ sealed partial class Assistant
                             ContextSelection.Map(p,screen.Bounds,area)).ToArray()}).ToArray());
                     }
                     long previousFrame=visuals.Frames;
-                    visuals.Replace(drawing,area,atSpeech:aloud);
+                    visuals.Replace(drawing,area,atSpeech:aloud,pinned:false);
                     if(drawing.Objects.Length>0) await visuals.VerifyPresented(previousFrame,token);
                     observation=drawing.Objects.Length==0?"VERIFIED cleared the drawing.":"VERIFIED sent the retained drawing to the overlay. Finish with the spoken explanation.";
                     continue;
@@ -834,6 +926,7 @@ sealed partial class Assistant
                 LogEvent(JournalEvent.ToolStarted,taskClock.ElapsedMilliseconds,operation);
                 aiStatus.Text="Executing and checking "+proposal.Action;
                 conversation.MarkActionStarted();
+                nint actClipboardOwner=WinRT.Interop.WindowNative.GetWindowHandle(panel!);
                 var result=await Task.Run(async ()=>{
                     WindowsTools.VerifyTaskTarget(verifiedTarget,token);
                     switch(proposal.Action) {
@@ -851,7 +944,7 @@ sealed partial class Assistant
                         case "key": await WindowsTools.Shortcut(view!,proposal.Value,token); break;
                         case "doubleClick":
                         case "drag": await WindowsTools.PointerAction(view!,item!,drop,token); break;
-                        default: await WindowsTools.Act(view!,item!,proposal,token); break;
+                        default: await WindowsTools.Act(view!,item!,proposal,token,actClipboardOwner); break;
                     }
                     return (target,(WindowView?)null);
                 },token);
@@ -873,8 +966,11 @@ sealed partial class Assistant
         } catch(Exception ex) {
             LogEvent(token.IsCancellationRequested?JournalEvent.Cancelled:JournalEvent.TaskFailed,
                 taskClock.ElapsedMilliseconds,ex.HResult);
-            if(!closed && agent==source) aiStatus.Text=token.IsCancellationRequested?"Stopped or timed out":
-                ex is MissingCodexThreadException?"The saved chat expired. Check any actions already performed. The next request will start a new chat.":ex.Message;
+            if(!closed && agent==source) {
+                SetCompanionState(token.IsCancellationRequested?CompanionState.Idle:CompanionState.Error);
+                aiStatus.Text=token.IsCancellationRequested?"Stopped or timed out":
+                    ex is MissingCodexThreadException?"The saved chat expired. Check any actions already performed. The next request will start a new chat.":ex.Message;
+            }
         } finally {
             quietUntil=Stopwatch.GetTimestamp()+Stopwatch.Frequency/3;
             authorization.Dispose();
@@ -883,7 +979,10 @@ sealed partial class Assistant
             queue.Writer.TryComplete();
             try { await playback; } catch(Exception) { /* Already reported or cancelled. */ }
             if(agent==source) agent=null;
-            if(!closed) ask.IsEnabled=true;
+            if(!closed) {
+                ask.IsEnabled=true;
+                if(companionState!=CompanionState.Error) SetCompanionState(CompanionState.Idle);
+            }
         }
     }
 }

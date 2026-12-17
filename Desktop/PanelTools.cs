@@ -100,7 +100,7 @@ sealed partial class Assistant
         var hot = new TextBlock { TextWrapping=TextWrapping.Wrap };
         var row = new StackPanel { Orientation=Orientation.Horizontal, Spacing=8, Children={letter,apply} };
         var diagnostics=new StackPanel {Spacing=8,Children={toggle,pointerStatus,row,current,metrics,snap,info,preview}};
-        advanced=new Expander{Header="Advanced diagnostics",Content=diagnostics};
+        advanced=new Expander{Header="Advanced diagnostics",HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Content=diagnostics};
         foreach (var child in new UIElement[]{stop,hot,speech,advanced}) stack.Children.Add(child);
         AddVoice(stack);
         int key=0;

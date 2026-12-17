@@ -24,10 +24,15 @@ public sealed record Routine(string Action, string App, string Text)
         match = Regex.Match(command, @"^search for (.{1,256}?) (?:in|on) (?:a )?new (?:chrome tab|tab in (?:google )?chrome)$", options);
         if (match.Success && !match.Groups[1].Value.Any(char.IsControl)) return new("search", "chrome", match.Groups[1].Value);
         match = Regex.Match(prompt.Trim(), @"^open (?:windows )?notepad and type ([^\p{Cc}]{1,12000})$", options);
-        if (match.Success) return new("type", "notepad", match.Groups[1].Value);
+        if (match.Success && !IsGenerativeRequest(match.Groups[1].Value))
+            return new("type", "notepad", match.Groups[1].Value);
         match = Regex.Match(command, @"^scroll (up|down)$", options);
         return match.Success ? new("scroll", "", match.Groups[1].Value.ToLowerInvariant()) : null;
     }
+
+    static bool IsGenerativeRequest(string text) => Regex.IsMatch(text.Trim(),
+        @"^(?:a|an|the|some)?\s*(?:\d+\s*[- ]?word\s+)?(?:paragraph|essay|story|summary|article|poem|email|letter|note|report|code|script)\b(?:\s+(?:about|on|for|explaining|describing))?",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     static string AppName(string value) => value.ToLowerInvariant() switch {
         "file explorer" => "explorer",

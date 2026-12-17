@@ -43,6 +43,11 @@ The alternating WGC and DXGI probe previewed 97 frames over 181.1 seconds. Worki
 The paced, generated English speech fixture on Linux recognized all ten reference words again. The longer phrase's first partial arrived 1,460 ms from feed start. The one-word Stop produced its final at 1,386 ms. The fixture supplies no Indian English accent accuracy, physical microphone latency, or cloud response timing.
 
 
+## v1.3.0-rc.1 local Windows 3440×1440 checkpoint
+
+- `setup-windows.ps1`: `0 Warning(s), 0 Error(s)`, `71` regression checks passed, `Checks --protocol` passed (`codex-cli 0.178.0`).
+- `runner-probe.ps1` on native `3440×1440` Windows: `DXGI 3440×1440` acquisition `59 ms`, `WGC 3440×1440` acquisition `212 ms`, screen context crop `3440×1440` to `520×680` verified, `33.8` overlay updates/s (`exclusion set True`), visual scene dispatch `38.7 ms`, `16.3` drawing surface updates/s (`3.34%` CPU, `318.8 MiB`, click-through, export, undo/redo, stop, and desktop pixels verified), and `0.06%` idle CPU (`5.00 s`, `319.0 MiB` working set).
+
 ## Post-v1.2.0-rc.1 local Windows 3440×1440 checkpoint
 
 - `Checks --performance`: 70 regression checks passed; spoken arithmetic `0.092 ms` cold, `0.009 ms` median, `0.012 ms` p95; accessibility context `17,727 → 4,347` bytes (`40/160` controls).
